@@ -293,8 +293,13 @@ function showDetails(row) {
     for (const file of row.uploaded_documents) {
       const wrap = document.createElement('div');
       wrap.className = 'uploaded-file';
+      const meta = document.createElement('div');
+      meta.className = 'uploaded-file-meta';
+      const type = document.createElement('span');
+      type.className = 'uploaded-file-type';
+      type.textContent = file.document_type || 'Loan document';
       const name = document.createElement('strong');
-      name.textContent = [file.document_type, file.name].filter(Boolean).join(' · ') || 'Uploaded document';
+      name.textContent = file.name || 'Uploaded document';
       const actions = document.createElement('div');
       actions.className = 'uploaded-file-actions';
       const preview = document.createElement('button');
@@ -335,7 +340,8 @@ function showDetails(row) {
         }
       });
       actions.append(preview, download);
-      wrap.append(name, actions);
+      meta.append(type, name);
+      wrap.append(meta, actions);
       fields.append(wrap);
     }
   }
