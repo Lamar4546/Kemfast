@@ -244,6 +244,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .login-security strong,.login-security small{display:block}.login-security strong{font-size:13px}.login-security small{margin-top:4px;color:#c3dbe1;font-size:11px}
 .login-form-panel{align-self:center;width:100%;max-width:510px;margin:auto;padding:clamp(34px,5vw,70px)}
 .login-form-panel .login-icon{width:52px;height:52px;margin-bottom:24px;background:#e8f5f4;color:#075b7e;border-radius:15px}
+.login-form-panel .login-icon img{width:38px;height:38px;object-fit:contain}
 .login-form-panel .eyebrow{font-size:11px}
 .login-form-panel h2{margin:9px 0 8px;color:#123346;font-size:clamp(27px,3vw,34px);letter-spacing:-.025em}
 .login-form-panel>p{margin:0 0 28px;color:#607680;font-size:15px;line-height:1.55}
