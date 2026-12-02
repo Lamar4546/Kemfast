@@ -6,7 +6,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: resolve(process.cwd(), 'index.html'),
-        admin: resolve(process.cwd(), 'admin.html')
+        admin: resolve(process.cwd(), 'admin.html'),
+        uploadDocuments: resolve(process.cwd(), 'upload-documents.html')
       }
     }
   }

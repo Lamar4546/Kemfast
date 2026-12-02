@@ -25,9 +25,19 @@ lists and status/source filtering. Public inserts are limited to form columns,
 and the insert policy requires new submissions to start with status `new`; only
 allowlisted staff can read, update status, or delete application records.
 
-Run the updated `supabase/schema.sql` in the Supabase SQL Editor for both a new
-project and an existing project. It is written to be repeatable. Verify it on a
-staging Supabase project first if it contains data that must be retained.
+The schema also provisions private, seven-day follow-up upload links. Staff can
+create a link from an application's details, copy it, and send it to the
+applicant manually. A new link revokes the previous one. Applicants can upload
+documents one at a time without resubmitting the application; the files are
+added to the existing private document list. JPG/PDF are accepted, and bank
+statements must be PDF.
+
+For a new project, run `supabase/schema.sql` in the Supabase SQL Editor. For an
+existing live project that already has the current application and private
+storage tables, run the focused, additive
+[`followup-document-uploads.sql`](../supabase/followup-document-uploads.sql)
+migration to enable later document uploads. It creates the link table and RPC
+functions without deleting or rewriting application rows or stored files.
 
 ## Legacy-to-website mapping
 

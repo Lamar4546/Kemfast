@@ -7,6 +7,7 @@ const errorBox = document.querySelector('#admin-error');
 const signout = document.querySelector('#signout');
 const detailsModal = document.querySelector('#details-modal');
 const documentPreviewModal = document.querySelector('#document-preview-modal');
+const documentRequestButton = document.querySelector('#create-document-request');
 const inviteCard = document.querySelector('#invite-card');
 const inviteForm = document.querySelector('#invite-form');
 const inviteStatus = document.querySelector('#invite-status');
@@ -257,6 +258,10 @@ function showDocumentPreview(file, result) {
 
 function showDetails(row) {
   selectedApplication = row;
+  document.querySelector('#document-request-result').hidden = true;
+  document.querySelector('#document-request-status').hidden = true;
+  documentRequestButton.disabled = false;
+  documentRequestButton.textContent = 'Create upload link';
   document.querySelector('#modal-name').textContent = `${row.first_name} ${row.last_name}`;
   document.querySelector('#modal-submitted').textContent = `Submitted ${dateTimeLabel(row.created_at)} · ${String(row.id || '').slice(0, 8).toUpperCase()}`;
   const status = row.status || 'new';
@@ -470,6 +475,43 @@ inviteForm.addEventListener('submit', async event => {
 });
 document.querySelector('#close-modal').addEventListener('click', () => detailsModal.close());
 detailsModal.addEventListener('click', event => { if (event.target === detailsModal) detailsModal.close(); });
+documentRequestButton.addEventListener('click', async () => {
+  if (!selectedApplication) return;
+  const status = document.querySelector('#document-request-status');
+  documentRequestButton.disabled = true;
+  documentRequestButton.textContent = 'Creating secure link…';
+  status.hidden = true;
+  try {
+    const response = await fetch('/api/document-upload-request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ applicationId: selectedApplication.id })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not create an upload link.');
+    document.querySelector('#document-request-url').value = result.url;
+    document.querySelector('#document-request-expiry').textContent = `Expires ${dateTimeLabel(result.expiresAt)}. Creating a new link will deactivate the previous one.`;
+    document.querySelector('#document-request-result').hidden = false;
+    documentRequestButton.textContent = 'Create a new link';
+  } catch (error) {
+    status.textContent = error.message;
+    status.hidden = false;
+    documentRequestButton.textContent = 'Try again';
+  } finally {
+    documentRequestButton.disabled = false;
+  }
+});
+document.querySelector('#copy-document-request').addEventListener('click', async event => {
+  const input = document.querySelector('#document-request-url');
+  const button = event.currentTarget;
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch {
+    input.focus(); input.select(); document.execCommand('copy');
+  }
+  button.textContent = 'Copied';
+  window.setTimeout(() => { button.textContent = 'Copy'; }, 1800);
+});
 document.querySelector('#close-document-preview').addEventListener('click', () => documentPreviewModal.close());
 documentPreviewModal.addEventListener('click', event => { if (event.target === documentPreviewModal) documentPreviewModal.close(); });
 documentPreviewModal.addEventListener('close', () => {

@@ -285,6 +285,17 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .contact-actions a:hover{background:#e1edf1;color:#075b7e}
 .delete-detail-button{min-height:40px;border:1px solid #f0d5d2;border-radius:8px;background:#fff;color:#a33c35;font:700 13px inherit;cursor:pointer}
 .delete-detail-button:hover{background:#fff2f1}
+.request-document-card>p{margin:-6px 0 13px;color:var(--admin-muted);font-size:12px;line-height:1.5}
+.request-document-card>.button{width:100%;min-height:40px;justify-content:center;font-size:13px}
+#document-request-result{margin-top:14px;padding-top:13px;border-top:1px solid #e8edef}
+#document-request-result[hidden]{display:none}
+#document-request-result>label{display:block;margin-bottom:6px;color:#637781;font-size:11px;font-weight:750}
+.document-request-copy{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px}
+.document-request-copy input{min-width:0;height:39px;padding:0 8px;border:1px solid #d7e0e4;border-radius:8px;color:#526a75;font:12px inherit}
+.document-request-copy .button{width:auto;min-height:39px;padding:0 12px;font-size:12px}
+#document-request-expiry{display:block;margin-top:7px;color:#75878e;font-size:11px;line-height:1.45}
+.document-request-status{margin:10px 0 0!important;color:#a33c35!important;font-size:12px!important}
+.document-request-status[hidden]{display:none}
 .details-source{display:block!important;margin:0 0 14px;padding:12px 14px;border-radius:10px}
 @media(max-width:900px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}.detail-layout{grid-template-columns:minmax(0,1fr) 230px;gap:12px;padding:12px}}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.detail-layout{grid-template-columns:1fr}.detail-actions{position:static;grid-template-columns:1fr 1fr}.detail-actions>.delete-detail-button{grid-column:1/-1}#details-modal .modal-head{align-items:flex-start;flex-wrap:wrap;padding:17px}.modal-head-actions{width:100%;justify-content:flex-start}.table-pagination{padding:12px}.table-pagination #pagination-pages .page-button:nth-child(n+5){display:none}}
