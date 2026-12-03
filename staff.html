@@ -57,7 +57,8 @@
             <span class="nav-caption">APPLICATIONS</span>
             <button type="button" data-page="applications">▤ <span>All applications</span></button>
             <button type="button" data-page="applications" data-status="new">◷ <span>New enquiries</span></button>
-            <button type="button" data-page="applications" data-status="incomplete">! <span>Incomplete</span></button>
+            <button type="button" data-page="applications" data-status="incomplete">! <span>Incomplete</span><b class="nav-notification" data-notification="incomplete" hidden></b></button>
+            <button type="button" data-page="applications" data-stage="admin_review" data-admin-only hidden>↗ <span>Desk 2 → Admin</span><b class="nav-notification" data-notification="adminReview" hidden></b></button>
             <button type="button" data-page="applications" data-status="processing">◷ <span>Processing</span></button>
             <button type="button" data-page="applications" data-status="approved">✓ <span>Approved</span></button>
             <button type="button" data-page="applications" data-status="rejected">× <span>Rejected</span></button>
@@ -65,9 +66,9 @@
             <button type="button" data-page="applications" data-status="cancelled">⊘ <span>Cancelled</span></button>
             <button type="button" data-page="applications" data-source="qr">▦ <span>QR applications</span></button>
             <span class="nav-caption">DESKS</span>
-            <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1</span></button>
-            <button type="button" data-page="desk" data-desk="desk2">② <span>Desk 2</span></button>
-            <button type="button" data-page="desk" data-desk="desk3">③ <span>Desk 3</span></button>
+            <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1</span><b class="nav-notification" data-notification="desk1" hidden></b></button>
+            <button type="button" data-page="desk" data-desk="desk2">② <span>Desk 2</span><b class="nav-notification" data-notification="desk2" hidden></b></button>
+            <button type="button" data-page="desk" data-desk="desk3">③ <span>Desk 3</span><b class="nav-notification" data-notification="desk3" hidden></b></button>
             <span class="nav-caption">SETTINGS</span>
             <button id="sidebar-staff" type="button" data-page="staff" data-admin-only hidden>♙ <span>Staff users</span></button>
           </nav>

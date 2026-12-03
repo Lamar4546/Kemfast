@@ -20,6 +20,8 @@ let staffRole = null;
 let currentPage = 1;
 let activePage = 'dashboard';
 let activeDesk = null;
+let activeStage = null;
+let notificationTimer = null;
 let applicationRows = [];
 let activityRows = [];
 const PAGE_SIZE = 20;
@@ -61,6 +63,8 @@ function setSignedIn(signedIn) {
   const viewNew = document.querySelector('#show-new');
   if (reviewProcessing) reviewProcessing.hidden = !signedIn || staffRole === 'desk1';
   if (viewNew) viewNew.hidden = !signedIn || (staffRole !== 'desk1' && staffRole !== 'admin');
+  if (signedIn && !notificationTimer) notificationTimer = window.setInterval(refreshNavbarNotifications, 20000);
+  if (!signedIn && notificationTimer) { window.clearInterval(notificationTimer); notificationTimer = null; }
 }
 function dateLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium' }).format(new Date(date)); }
 function dateTimeLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date)); }
@@ -70,6 +74,32 @@ function applicationSource(row) {
   return 'unknown';
 }
 
+function renderNavbarNotifications(rows) {
+  const counts = {
+    desk1: rows.filter(row => (row.assigned_desk || 'desk1') === 'desk1' && (row.workflow_stage || 'desk1_intake') === 'desk1_intake').length,
+    desk2: rows.filter(row => row.assigned_desk === 'desk2').length,
+    desk3: rows.filter(row => row.assigned_desk === 'desk3').length,
+    adminReview: rows.filter(row => row.workflow_stage === 'admin_review').length,
+    incomplete: rows.filter(row => row.status === 'incomplete').length
+  };
+  for (const badge of document.querySelectorAll('[data-notification]')) {
+    const count = counts[badge.dataset.notification] || 0;
+    badge.textContent = count > 99 ? '99+' : String(count);
+    badge.hidden = count === 0;
+    badge.setAttribute('aria-label', `${count} ${count === 1 ? 'application' : 'applications'} waiting`);
+  }
+}
+
+async function refreshNavbarNotifications() {
+  if (!accessToken || document.visibilityState !== 'visible') return;
+  try {
+    const response = await fetch(`${URL}/rest/v1/loan_applications?select=assigned_desk,workflow_stage,status&order=created_at.desc&limit=1000`, {
+      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
+    });
+    if (response.ok) renderNavbarNotifications(await response.json());
+  } catch { /* Keep the last badge counts if a background refresh briefly fails. */ }
+}
+
 async function loadApplications() {
   const response = await fetch(`${URL}/rest/v1/loan_applications?select=*&order=created_at.desc&limit=1000`, {
     headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
@@ -77,6 +107,7 @@ async function loadApplications() {
   if (!response.ok) throw new Error(response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
   applicationRows = applications;
+  renderNavbarNotifications(applications);
   document.querySelector('#total-count').textContent = applications.length;
   document.querySelector('#pending-count').textContent = applications.filter(row => ['processing','pending_approval'].includes(row.status)).length;
   document.querySelector('#approved-count').textContent = applications.filter(row => row.status === 'approved').length;
@@ -107,6 +138,7 @@ async function loadApplications() {
     tr.dataset.status = status;
     tr.dataset.source = source;
     tr.dataset.desk = row.assigned_desk || 'desk1';
+    tr.dataset.workflowStage = row.workflow_stage || 'desk1_intake';
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
     const actions = staffRole === 'admin' ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option></select><button type="button" class="delete-application" aria-label="Delete application for ${safe(row.first_name)} ${safe(row.last_name)}">Delete</button>` : `<span class="workflow-stage-label">${safe(stageLabel(row.workflow_stage))}</span>`;
@@ -138,8 +170,9 @@ function filterApplications() {
     const matchesStatus = status === 'all' || row.dataset.status === status || (status === 'processing' && row.dataset.status === 'pending_approval');
     const matchesSource = source === 'all' || row.dataset.source === source;
     const matchesDesk = !activeDesk || row.dataset.desk === activeDesk;
+    const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !(matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesDate);
+    row.hidden = !(matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -170,6 +203,7 @@ function filterApplications() {
 function setAdminPage(page, options = {}) {
   activePage = page;
   activeDesk = page === 'desk' ? options.desk : null;
+  activeStage = page === 'applications' ? options.stage || null : null;
   document.querySelector('#status-filter').value = options.status || 'all';
   document.querySelector('#source-filter').value = options.source || 'all';
   document.querySelector('#application-search').value = '';
@@ -195,7 +229,7 @@ function setAdminPage(page, options = {}) {
   document.querySelector('#application-page-description').textContent = title[2];
   document.querySelector('#application-page-eyebrow').textContent = page === 'desk' ? (staffRole === 'admin' ? 'DESK ACTIVITY' : 'MY ASSIGNMENT') : 'APPLICATIONS';
   document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
-    const selected = button.dataset.page === page && (page !== 'applications' || (button.dataset.status || '') === (options.status || '') && (button.dataset.source || '') === (options.source || '')) && (page !== 'desk' || button.dataset.desk === options.desk);
+    const selected = button.dataset.page === page && (page !== 'applications' || (button.dataset.status || '') === (options.status || '') && (button.dataset.source || '') === (options.source || '') && (button.dataset.stage || '') === (options.stage || '')) && (page !== 'desk' || button.dataset.desk === options.desk);
     button.classList.toggle('active', selected);
   });
   if (page === 'desk' && staffRole === 'admin') renderDeskMonitor(options.desk);
@@ -205,10 +239,12 @@ function setAdminPage(page, options = {}) {
 
 function applicationViewTitle(options) {
   if (options.source === 'qr') return 'QR applications';
+  if (options.stage === 'admin_review') return 'Desk 2 submissions';
   return ({ incomplete: 'Incomplete applications', new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
   if (options.source === 'qr') return 'Applications submitted from the QR code landing page.';
+  if (options.stage === 'admin_review') return 'Applications Desk 2 has sent to the administrator for a final decision.';
   return ({ incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator or completed by Desk 3.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
 function deskViewTitle(desk) { return ({ desk1: 'Desk 1 overview', desk2: 'Desk 2 overview', desk3: 'Desk 3 overview' })[desk] || 'Desk overview'; }
@@ -872,7 +908,7 @@ document.querySelector('#review-pending').addEventListener('click', () => setAdm
 document.querySelector('#show-new').addEventListener('click', () => setAdminPage('applications', { status: 'new' }));
 document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => button.addEventListener('click', () => {
   const page = button.dataset.page;
-  setAdminPage(page, { status: button.dataset.status, source: button.dataset.source, desk: button.dataset.desk });
+  setAdminPage(page, { status: button.dataset.status, source: button.dataset.source, stage: button.dataset.stage, desk: button.dataset.desk });
 }));
 document.querySelector('#previous-page').addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); filterApplications(); });
 document.querySelector('#next-page').addEventListener('click', () => { currentPage += 1; filterApplications(); });
