@@ -1,5 +1,7 @@
 const URL = import.meta.env?.VITE_SUPABASE_URL;
 const KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+const workspace = document.body.dataset.workspace || 'admin';
+const isAdminWorkspace = workspace === 'admin';
 const loginPanel = document.querySelector('#login-panel');
 const dashboard = document.querySelector('#dashboard');
 const loginForm = document.querySelector('#login-form');
@@ -32,18 +34,20 @@ function setSignedIn(signedIn) {
   dashboard.hidden = !signedIn;
   signout.hidden = !signedIn;
   document.body.classList.toggle('admin-signed-in', signedIn);
-  document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || staffRole !== 'admin'; });
+  document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || !isAdminWorkspace || staffRole !== 'admin'; });
   const chip = document.querySelector('.staff-chip');
   if (chip) { chip.querySelector('strong').textContent = staffRole === 'admin' ? 'Administrator' : `Desk ${String(staffRole || '').slice(-1)}`; chip.querySelector('small').textContent = 'Authorized access'; }
   const sidebarRole = document.querySelector('#sidebar-role-title');
   if (sidebarRole) sidebarRole.textContent = staffRole === 'admin' ? 'Admin' : `Desk ${String(staffRole || '').slice(-1)} workspace`;
+  const topbarEyebrow = document.querySelector('.dashboard-topbar .eyebrow');
+  if (topbarEyebrow) topbarEyebrow.textContent = isAdminWorkspace ? 'KEMLAN FINANCING · ADMIN' : `KEMLAN FINANCING · DESK ${String(staffRole || '').slice(-1)}`;
   document.querySelector('.dashboard-title-role')?.remove();
   document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
     const page = button.dataset.page;
-    button.hidden = !signedIn || (staffRole !== 'admin' && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole));
+    button.hidden = !signedIn || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole));
   });
   document.querySelectorAll('.sidebar-nav .nav-caption').forEach(caption => {
-    caption.hidden = signedIn && staffRole !== 'admin' && !['MAIN','DESKS'].includes(caption.textContent.trim());
+    caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','DESKS'].includes(caption.textContent.trim());
   });
   const reviewProcessing = document.querySelector('#review-pending');
   const viewNew = document.querySelector('#show-new');
@@ -626,6 +630,8 @@ async function signInWithToken(token) {
     if (!roleResponse.ok) throw new Error('Could not verify staff permissions. Apply supabase/desk-workflow.sql, then sign in again.');
     const staff = await roleResponse.json(); staffRole = staff[0]?.role;
     if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
+    if (isAdminWorkspace && staffRole !== 'admin') { window.location.replace('/staff'); return; }
+    if (!isAdminWorkspace && staffRole === 'admin') { window.location.replace('/admin.html'); return; }
     await loadApplications(); setSignedIn(true); setAdminPage('dashboard');
   }
   catch (error) { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); showError(error.message); }
