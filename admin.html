@@ -63,10 +63,10 @@
             <button type="button" data-page="applications" data-status="fraud">⚑ <span>Fraud</span></button>
             <button type="button" data-page="applications" data-status="cancelled">⊘ <span>Cancelled</span></button>
             <button type="button" data-page="applications" data-source="qr">▦ <span>QR applications</span></button>
-            <span class="nav-caption">WORK QUEUES</span>
-            <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1 · Intake</span></button>
-            <button type="button" data-page="desk" data-desk="desk2">② <span>Desk 2 · Review</span></button>
-            <button type="button" data-page="desk" data-desk="desk3">③ <span>Desk 3 · Agreements</span></button>
+            <span class="nav-caption">DESKS</span>
+            <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1</span></button>
+            <button type="button" data-page="desk" data-desk="desk2">② <span>Desk 2</span></button>
+            <button type="button" data-page="desk" data-desk="desk3">③ <span>Desk 3</span></button>
             <span class="nav-caption">SETTINGS</span>
             <button id="sidebar-staff" type="button" data-page="staff" data-admin-only hidden>♙ <span>Staff users</span></button>
           </nav>
@@ -125,6 +125,11 @@
               </aside>
             </div>
             <section class="activity-card" id="activity-card" data-admin-only hidden><div><div class="eyebrow dark-eyebrow">STAFF OVERSIGHT</div><h2>Recent staff activity</h2><p>Workflow transfers, recommendations, and status changes.</p></div><div id="activity-list" class="activity-list"></div></section>
+            <section id="desk-monitor-page" class="desk-monitor-page" data-admin-only hidden aria-labelledby="desk-monitor-title">
+              <header class="desk-monitor-heading"><div><div class="eyebrow dark-eyebrow">ADMIN · DESK MONITORING</div><h2 id="desk-monitor-title">Desk activity</h2><p id="desk-monitor-description">Review the work assigned to this desk and its recent recorded actions.</p></div><button id="refresh-desk-activity" class="button button-outline" type="button">↻ Refresh</button></header>
+              <div class="desk-monitor-stats"><article><span>Currently assigned</span><strong id="desk-current-count">—</strong><small>Applications at this desk now</small></article><article><span>Recent actions</span><strong id="desk-action-count">—</strong><small>Recorded by this desk</small></article><article><span>Workflow transfers</span><strong id="desk-transfer-count">—</strong><small>Recorded handoffs</small></article></div>
+              <section class="desk-activity-card"><div><h3>Recent activity</h3><p>Staff member, action, application, and notes.</p></div><div id="desk-monitor-feed" class="activity-list"></div></section>
+            </section>
             <section id="staff-page" class="staff-page" data-admin-only hidden aria-labelledby="staff-page-title">
               <div class="staff-page-heading"><div><div class="eyebrow dark-eyebrow">ADMIN SETTINGS</div><h2 id="staff-page-title">Staff users</h2><p>Invite team members and review their assigned dashboard roles.</p></div><button id="toggle-invite" class="button button-primary" type="button" aria-expanded="false">＋ Add staff member</button></div>
               <section class="invite-card" id="invite-card" hidden aria-labelledby="invite-title">

@@ -18,6 +18,8 @@ let staffRole = null;
 let currentPage = 1;
 let activePage = 'dashboard';
 let activeDesk = null;
+let applicationRows = [];
+let activityRows = [];
 const PAGE_SIZE = 20;
 
 function showError(message) {
@@ -41,7 +43,7 @@ function setSignedIn(signedIn) {
     button.hidden = !signedIn || (staffRole !== 'admin' && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole));
   });
   document.querySelectorAll('.sidebar-nav .nav-caption').forEach(caption => {
-    caption.hidden = signedIn && staffRole !== 'admin' && !['MAIN','WORK QUEUES'].includes(caption.textContent.trim());
+    caption.hidden = signedIn && staffRole !== 'admin' && !['MAIN','DESKS'].includes(caption.textContent.trim());
   });
   const reviewProcessing = document.querySelector('#review-pending');
   const viewNew = document.querySelector('#show-new');
@@ -62,6 +64,7 @@ async function loadApplications() {
   });
   if (!response.ok) throw new Error(response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
+  applicationRows = applications;
   document.querySelector('#total-count').textContent = applications.length;
   document.querySelector('#pending-count').textContent = applications.filter(row => ['processing','pending_approval'].includes(row.status)).length;
   document.querySelector('#approved-count').textContent = applications.filter(row => row.status === 'approved').length;
@@ -160,25 +163,29 @@ function setAdminPage(page, options = {}) {
   document.querySelector('#from-date').value = '';
   document.querySelector('#to-date').value = '';
   currentPage = 1;
-  dashboard.classList.remove('view-dashboard','view-applications','view-desk','view-staff');
-  dashboard.classList.add(`view-${page}`);
+  dashboard.classList.remove('view-dashboard','view-applications','view-desk','view-staff','view-desk-monitor','view-desk-work');
+  const pageClass = page === 'desk' ? (staffRole === 'admin' ? 'view-desk-monitor' : 'view-desk-work') : `view-${page}`;
+  dashboard.classList.add(pageClass);
   const staffPage = document.querySelector('#staff-page');
   staffPage.hidden = page !== 'staff' || staffRole !== 'admin';
+  const deskMonitor = document.querySelector('#desk-monitor-page');
+  deskMonitor.hidden = page !== 'desk' || staffRole !== 'admin';
   const titles = {
     dashboard: ['Dashboard', 'Recent applications', 'Review a submission, update its status, or print it to PDF.'],
     applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
-    desk: [`Desk ${String(options.desk || '').slice(-1)}`, deskViewTitle(options.desk), deskViewDescription(options.desk)],
+    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'Assigned applications', deskViewDescription(options.desk)],
     staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.']
   };
   const title = titles[page] || titles.dashboard;
   document.querySelector('.dashboard-topbar h1').textContent = title[0];
   document.querySelector('#application-page-title').textContent = title[1];
   document.querySelector('#application-page-description').textContent = title[2];
-  document.querySelector('#application-page-eyebrow').textContent = page === 'desk' ? 'WORK QUEUE' : 'APPLICATIONS';
+  document.querySelector('#application-page-eyebrow').textContent = page === 'desk' ? (staffRole === 'admin' ? 'DESK ACTIVITY' : 'MY ASSIGNMENT') : 'APPLICATIONS';
   document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
     const selected = button.dataset.page === page && (page !== 'applications' || (button.dataset.status || '') === (options.status || '') && (button.dataset.source || '') === (options.source || '')) && (page !== 'desk' || button.dataset.desk === options.desk);
     button.classList.toggle('active', selected);
   });
+  if (page === 'desk' && staffRole === 'admin') renderDeskMonitor(options.desk);
   if (page === 'staff' && staffRole === 'admin') loadStaffUsers();
   else filterApplications();
 }
@@ -191,8 +198,8 @@ function applicationViewDescription(options) {
   if (options.source === 'qr') return 'Applications submitted from the QR code landing page.';
   return ({ new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator or completed by Desk 3.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
-function deskViewTitle(desk) { return ({ desk1: 'Intake queue', desk2: 'Review queue', desk3: 'Agreement queue' })[desk] || 'Work queue'; }
-function deskViewDescription(desk) { return ({ desk1: 'Check applications and confirm uploaded documents are legible before transferring them.', desk2: 'Review affordability and record public-source findings and recommendations.', desk3: 'Prepare loan agreement drafts for applications approved by the administrator.' })[desk] || 'Applications currently assigned to this desk.'; }
+function deskViewTitle(desk) { return ({ desk1: 'Desk 1 overview', desk2: 'Desk 2 overview', desk3: 'Desk 3 overview' })[desk] || 'Desk overview'; }
+function deskViewDescription(desk) { return ({ desk1: 'Monitor intake work, document checks, and staff handoffs.', desk2: 'Monitor affordability reviews, public-source findings, and recommendations.', desk3: 'Monitor agreement drafting and file completion.' })[desk] || 'Review desk workload and recent actions.'; }
 
 async function loadStaffUsers() {
   const message = document.querySelector('#staff-list-message');
@@ -246,19 +253,43 @@ async function updateApplicationStatus(row, status, control) {
 }
 
 async function loadActivity() {
-  const response = await fetch(`${URL}/rest/v1/application_activity?select=*&order=created_at.desc&limit=30`, { headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
+  const response = await fetch(`${URL}/rest/v1/application_activity?select=*&order=created_at.desc&limit=100`, { headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
   if (!response.ok) throw new Error('Could not load staff activity. Apply supabase/desk-workflow.sql in Supabase, then refresh.');
-  const events = await response.json();
-  const list = document.querySelector('#activity-list');
-  list.replaceChildren();
-  if (!events.length) { list.textContent = 'No staff activity has been recorded yet.'; return; }
+  activityRows = await response.json();
+  renderActivityEntries(document.querySelector('#activity-list'), activityRows.slice(0, 30), false);
+  if (activePage === 'desk' && staffRole === 'admin') renderDeskMonitor(activeDesk);
+}
+
+function renderActivityEntries(target, events, includeOpenButton) {
+  target.replaceChildren();
+  if (!events.length) { target.textContent = 'No recorded activity for this desk yet.'; return; }
   for (const item of events) {
     const entry = document.createElement('article'); entry.className = 'activity-entry';
     const action = document.createElement('strong'); action.textContent = item.action;
     const meta = document.createElement('span'); meta.textContent = `${item.actor_email} · ${item.actor_role.toUpperCase()} · ${dateTimeLabel(item.created_at)}`;
-    const ref = document.createElement('small'); ref.textContent = `Application ${String(item.application_id).slice(0, 8).toUpperCase()}${item.notes ? ` · ${item.notes}` : ''}`;
-    entry.append(action, meta, ref); list.append(entry);
+    const ref = document.createElement('small'); ref.textContent = `Application ${String(item.application_id || '').slice(0, 8).toUpperCase()}${item.notes ? ` · ${item.notes}` : ''}`;
+    entry.append(action, meta, ref);
+    if (includeOpenButton) {
+      const application = applicationRows.find(row => row.id === item.application_id);
+      if (application) {
+        const open = document.createElement('button'); open.type = 'button'; open.className = 'activity-open-button'; open.textContent = 'Open application details';
+        open.addEventListener('click', () => showDetails(application)); entry.append(open);
+      }
+    }
+    target.append(entry);
   }
+}
+
+function renderDeskMonitor(desk) {
+  if (!desk || staffRole !== 'admin') return;
+  const names = { desk1: 'Desk 1 · Intake', desk2: 'Desk 2 · Review', desk3: 'Desk 3 · Agreements' };
+  document.querySelector('#desk-monitor-title').textContent = `${names[desk] || 'Desk'} activity`;
+  document.querySelector('#desk-monitor-description').textContent = `Monitor applications currently assigned to ${names[desk] || desk}, and see the actions its staff have recorded.`;
+  document.querySelector('#desk-current-count').textContent = applicationRows.filter(row => row.assigned_desk === desk).length;
+  const events = activityRows.filter(item => item.actor_role === desk);
+  document.querySelector('#desk-action-count').textContent = events.length;
+  document.querySelector('#desk-transfer-count').textContent = events.filter(item => item.from_stage && item.to_stage).length;
+  renderActivityEntries(document.querySelector('#desk-monitor-feed'), events.slice(0, 50), true);
 }
 
 async function deleteApplication(row, button) {
@@ -704,6 +735,7 @@ documentPreviewModal.addEventListener('close', () => {
   document.querySelector('#document-preview-content').replaceChildren();
 });
 document.querySelector('#refresh').addEventListener('click', async () => { try { await loadApplications(); } catch (error) { showError(error.message); } });
+document.querySelector('#refresh-desk-activity').addEventListener('click', async () => { try { await loadApplications(); } catch (error) { showError(error.message); } });
 document.querySelector('#application-search').addEventListener('input', filterApplications);
 document.querySelector('#status-filter').addEventListener('change', filterApplications);
 document.querySelector('#source-filter').addEventListener('change', filterApplications);
