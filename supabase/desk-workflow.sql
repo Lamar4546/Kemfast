@@ -4,6 +4,9 @@
 alter table public.admin_users
   add column if not exists role text not null default 'admin'
   check (role in ('admin','desk1','desk2','desk3'));
+alter table public.admin_users add column if not exists staff_email text;
+update public.admin_users a set staff_email = u.email
+from auth.users u where u.id = a.user_id and a.staff_email is null;
 
 alter table public.loan_applications
   add column if not exists workflow_stage text not null default 'desk1_intake',
@@ -65,22 +68,28 @@ revoke all on function public.is_kemlan_admin() from public;
 grant execute on function public.is_kemlan_admin() to authenticated;
 
 drop policy if exists "Kemlan staff can view applications" on public.loan_applications;
+drop policy if exists "Assigned desk or admin can view applications" on public.loan_applications;
 create policy "Assigned desk or admin can view applications" on public.loan_applications
   for select to authenticated using (
     (select public.kemlan_staff_role()) = 'admin'
     or assigned_desk = (select public.kemlan_staff_role())
   );
 drop policy if exists "Kemlan staff can update application status" on public.loan_applications;
+drop policy if exists "Admins can update application status" on public.loan_applications;
 create policy "Admins can update application status" on public.loan_applications
   for update to authenticated using ((select public.is_kemlan_admin()))
   with check ((select public.is_kemlan_admin()));
 drop policy if exists "Kemlan staff can delete applications" on public.loan_applications;
+drop policy if exists "Admins can delete applications" on public.loan_applications;
 create policy "Admins can delete applications" on public.loan_applications
   for delete to authenticated using ((select public.is_kemlan_admin()));
 drop policy if exists "Admins can view their own allowlist entry" on public.admin_users;
-create policy "Staff can view their own role" on public.admin_users
-  for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "Staff can view their own role" on public.admin_users;
+drop policy if exists "Staff and admins can view staff directory" on public.admin_users;
+create policy "Staff and admins can view staff directory" on public.admin_users
+  for select to authenticated using (user_id = (select auth.uid()) or (select public.is_kemlan_admin()));
 drop policy if exists "Admins can view activity" on public.application_activity;
+drop policy if exists "Admins can view all application activity" on public.application_activity;
 create policy "Admins can view all application activity" on public.application_activity
   for select to authenticated using ((select public.is_kemlan_admin()));
 

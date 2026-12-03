@@ -16,6 +16,8 @@ let accessToken = null;
 let selectedApplication = null;
 let staffRole = null;
 let currentPage = 1;
+let activePage = 'dashboard';
+let activeDesk = null;
 const PAGE_SIZE = 20;
 
 function showError(message) {
@@ -31,9 +33,15 @@ function setSignedIn(signedIn) {
   document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || staffRole !== 'admin'; });
   const chip = document.querySelector('.staff-chip');
   if (chip) { chip.querySelector('strong').textContent = staffRole === 'admin' ? 'Administrator' : `Desk ${String(staffRole || '').slice(-1)}`; chip.querySelector('small').textContent = 'Authorized access'; }
+  const sidebarRole = document.querySelector('#sidebar-role-title');
+  if (sidebarRole) sidebarRole.textContent = staffRole === 'admin' ? 'Admin' : `Desk ${String(staffRole || '').slice(-1)} workspace`;
   document.querySelector('.dashboard-title-role')?.remove();
-  document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => {
-    if (staffRole && staffRole !== 'admin') button.hidden = !['all'].includes(button.dataset.dashboardFilter);
+  document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
+    const page = button.dataset.page;
+    button.hidden = !signedIn || (staffRole !== 'admin' && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole));
+  });
+  document.querySelectorAll('.sidebar-nav .nav-caption').forEach(caption => {
+    caption.hidden = signedIn && staffRole !== 'admin' && !['MAIN','WORK QUEUES'].includes(caption.textContent.trim());
   });
   const reviewProcessing = document.querySelector('#review-pending');
   const viewNew = document.querySelector('#show-new');
@@ -82,6 +90,7 @@ async function loadApplications() {
     const source = applicationSource(row);
     tr.dataset.status = status;
     tr.dataset.source = source;
+    tr.dataset.desk = row.assigned_desk || 'desk1';
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
     const actions = staffRole === 'admin' ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option></select><button type="button" class="delete-application" aria-label="Delete application for ${safe(row.first_name)} ${safe(row.last_name)}">Delete</button>` : `<span class="workflow-stage-label">${safe(stageLabel(row.workflow_stage))}</span>`;
@@ -112,8 +121,9 @@ function filterApplications() {
     const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
     const matchesStatus = status === 'all' || row.dataset.status === status || (status === 'processing' && row.dataset.status === 'pending_approval');
     const matchesSource = source === 'all' || row.dataset.source === source;
+    const matchesDesk = !activeDesk || row.dataset.desk === activeDesk;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !(matchesQuery && matchesStatus && matchesSource && matchesDate);
+    row.hidden = !(matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -139,6 +149,71 @@ function filterApplications() {
   }
   document.querySelector('#previous-page').disabled = currentPage === 1;
   document.querySelector('#next-page').disabled = currentPage === pageCount;
+}
+
+function setAdminPage(page, options = {}) {
+  activePage = page;
+  activeDesk = page === 'desk' ? options.desk : null;
+  document.querySelector('#status-filter').value = options.status || 'all';
+  document.querySelector('#source-filter').value = options.source || 'all';
+  document.querySelector('#application-search').value = '';
+  document.querySelector('#from-date').value = '';
+  document.querySelector('#to-date').value = '';
+  currentPage = 1;
+  dashboard.classList.remove('view-dashboard','view-applications','view-desk','view-staff');
+  dashboard.classList.add(`view-${page}`);
+  const staffPage = document.querySelector('#staff-page');
+  staffPage.hidden = page !== 'staff' || staffRole !== 'admin';
+  const titles = {
+    dashboard: ['Dashboard', 'Recent applications', 'Review a submission, update its status, or print it to PDF.'],
+    applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
+    desk: [`Desk ${String(options.desk || '').slice(-1)}`, deskViewTitle(options.desk), deskViewDescription(options.desk)],
+    staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.']
+  };
+  const title = titles[page] || titles.dashboard;
+  document.querySelector('.dashboard-topbar h1').textContent = title[0];
+  document.querySelector('#application-page-title').textContent = title[1];
+  document.querySelector('#application-page-description').textContent = title[2];
+  document.querySelector('#application-page-eyebrow').textContent = page === 'desk' ? 'WORK QUEUE' : 'APPLICATIONS';
+  document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
+    const selected = button.dataset.page === page && (page !== 'applications' || (button.dataset.status || '') === (options.status || '') && (button.dataset.source || '') === (options.source || '')) && (page !== 'desk' || button.dataset.desk === options.desk);
+    button.classList.toggle('active', selected);
+  });
+  if (page === 'staff' && staffRole === 'admin') loadStaffUsers();
+  else filterApplications();
+}
+
+function applicationViewTitle(options) {
+  if (options.source === 'qr') return 'QR applications';
+  return ({ new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications' })[options.status] || 'All applications';
+}
+function applicationViewDescription(options) {
+  if (options.source === 'qr') return 'Applications submitted from the QR code landing page.';
+  return ({ new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator or completed by Desk 3.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.' })[options.status] || 'Search, review, print, and update submitted applications.';
+}
+function deskViewTitle(desk) { return ({ desk1: 'Intake queue', desk2: 'Review queue', desk3: 'Agreement queue' })[desk] || 'Work queue'; }
+function deskViewDescription(desk) { return ({ desk1: 'Check applications and confirm uploaded documents are legible before transferring them.', desk2: 'Review affordability and record public-source findings and recommendations.', desk3: 'Prepare loan agreement drafts for applications approved by the administrator.' })[desk] || 'Applications currently assigned to this desk.'; }
+
+async function loadStaffUsers() {
+  const message = document.querySelector('#staff-list-message');
+  const body = document.querySelector('#staff-users-body');
+  message.classList.remove('error');
+  message.textContent = 'Loading staff users…';
+  body.replaceChildren();
+  try {
+    const response = await fetch(`${URL}/rest/v1/admin_users?select=user_id,staff_email,role,added_at&order=added_at.asc`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (!response.ok) throw new Error('Could not load staff users. Apply the latest desk workflow migration, then refresh.');
+    const users = await response.json();
+    for (const user of users) {
+      const row = document.createElement('tr');
+      const email = document.createElement('td'); email.textContent = user.staff_email || 'Email unavailable';
+      const role = document.createElement('td');
+      const badge = document.createElement('span'); badge.className = `staff-role-badge staff-role-${user.role}`; badge.textContent = user.role === 'admin' ? 'Administrator' : `Desk ${user.role.slice(-1)}`; role.append(badge);
+      const added = document.createElement('td'); added.textContent = user.added_at ? dateLabel(user.added_at) : '—';
+      row.append(email, role, added); body.append(row);
+    }
+    message.textContent = users.length ? `${users.length} authorized staff account${users.length === 1 ? '' : 's'}.` : 'No staff accounts found.';
+  } catch (error) { message.textContent = error.message; message.classList.add('error'); }
 }
 
 function localDateKey(date) {
@@ -520,7 +595,7 @@ async function signInWithToken(token) {
     if (!roleResponse.ok) throw new Error('Could not verify staff permissions. Apply supabase/desk-workflow.sql, then sign in again.');
     const staff = await roleResponse.json(); staffRole = staff[0]?.role;
     if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
-    await loadApplications(); setSignedIn(true);
+    await loadApplications(); setSignedIn(true); setAdminPage('dashboard');
   }
   catch (error) { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); showError(error.message); }
 }
@@ -541,7 +616,7 @@ loginForm.addEventListener('submit', async event => {
   finally { button.disabled = false; button.innerHTML = 'Sign in <span>→</span>'; }
 });
 
-signout.addEventListener('click', () => { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); });
+signout.addEventListener('click', () => { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; staffRole = null; setSignedIn(false); });
 document.querySelector('#invite-role').addEventListener('change', event => {
   const role = event.target.value;
   const email = document.querySelector('#invite-email');
@@ -575,6 +650,7 @@ inviteForm.addEventListener('submit', async event => {
     inviteStatus.textContent = `Invitation sent to ${email}. They will need to set a password from their email.`;
     inviteForm.reset();
     document.querySelector('#invite-role').dispatchEvent(new Event('change'));
+    if (activePage === 'staff') loadStaffUsers();
   } catch (error) {
     inviteStatus.textContent = error.message;
     inviteStatus.classList.add('error');
@@ -634,47 +710,22 @@ document.querySelector('#source-filter').addEventListener('change', filterApplic
 document.querySelector('#filter-applications').addEventListener('click', filterApplications);
 document.querySelector('#clear-filters').addEventListener('click', () => {
   document.querySelector('#application-search').value = '';
-  document.querySelector('#status-filter').value = 'all';
-  document.querySelector('#source-filter').value = 'all';
+  document.querySelector('#status-filter').value = activePage === 'applications' ? document.querySelector('.sidebar-nav [data-page="applications"].active')?.dataset.status || 'all' : 'all';
+  document.querySelector('#source-filter').value = activePage === 'applications' ? document.querySelector('.sidebar-nav [data-page="applications"].active')?.dataset.source || 'all' : 'all';
   document.querySelector('#from-date').value = '';
   document.querySelector('#to-date').value = '';
   currentPage = 1;
   filterApplications();
 });
-document.querySelector('#view-qr-applications').addEventListener('click', () => {
-  document.querySelector('#source-filter').value = 'qr';
-  filterApplications();
-  setActiveNavigation('qr');
-  document.querySelector('.application-filters').scrollIntoView({ behavior: 'smooth', block: 'center' });
-});
-function applyQuickFilter(status) {
-  document.querySelector('#status-filter').value = status;
-  document.querySelector('#source-filter').value = 'all';
-  document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => button.classList.toggle('active', button.dataset.dashboardFilter === status));
-  filterApplications();
-  document.querySelector('.applications-column').scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-document.querySelector('#review-pending').addEventListener('click', () => applyQuickFilter('processing'));
-document.querySelector('#show-new').addEventListener('click', () => applyQuickFilter('new'));
-function setActiveNavigation(active) {
-  document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => {
-    button.classList.toggle('active', button.dataset.dashboardFilter === active && (active !== 'all' || button.textContent.includes('All applications')));
-  });
-}
-document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => button.addEventListener('click', () => {
-  const value = button.dataset.dashboardFilter;
-  document.querySelector('#status-filter').value = ['new', 'processing', 'approved', 'rejected', 'fraud', 'cancelled'].includes(value) ? value : 'all';
-  document.querySelector('#source-filter').value = value === 'qr' ? 'qr' : 'all';
-  currentPage = 1;
-  filterApplications();
-  document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(item => item.classList.toggle('active', item === button));
-  if (value !== 'all' || button.textContent.includes('All applications')) document.querySelector('.table-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+document.querySelector('#view-qr-applications').addEventListener('click', () => setAdminPage('applications', { source: 'qr' }));
+document.querySelector('#review-pending').addEventListener('click', () => setAdminPage('applications', { status: 'processing' }));
+document.querySelector('#show-new').addEventListener('click', () => setAdminPage('applications', { status: 'new' }));
+document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => button.addEventListener('click', () => {
+  const page = button.dataset.page;
+  setAdminPage(page, { status: button.dataset.status, source: button.dataset.source, desk: button.dataset.desk });
 }));
 document.querySelector('#previous-page').addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); filterApplications(); });
 document.querySelector('#next-page').addEventListener('click', () => { currentPage += 1; filterApplications(); });
-document.querySelector('#sidebar-staff').addEventListener('click', () => {
-  if (inviteCard.hidden) inviteToggle.click();
-  inviteCard.scrollIntoView({ behavior: 'smooth', block: 'center' });
-});
+document.querySelector('#refresh-staff').addEventListener('click', loadStaffUsers);
 const session = sessionStorage.getItem('kemlan_admin_session');
 if (session && URL && KEY) signInWithToken(session);

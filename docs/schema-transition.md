@@ -35,8 +35,9 @@ statements must be PDF.
 For a new project, run `supabase/schema.sql`, then
 `supabase/desk-workflow.sql` in the Supabase SQL Editor. For an existing live
 project that already has this website's schema, apply only the additive desk
-workflow script; it keeps application records. For GitHub branching, the
-corresponding timestamped files are in
+workflow script; it keeps application records. If the desk workflow is already
+installed, apply the new staff-directory migration to enable the Staff Users
+page. For GitHub branching, the corresponding timestamped files are in
 `supabase/migrations/`. For an existing live project that already has the
 current application and private storage tables, run the focused, additive
 [`followup-document-uploads.sql`](../supabase/followup-document-uploads.sql)

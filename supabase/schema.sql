@@ -153,9 +153,11 @@ create index if not exists loan_applications_source_created_at_idx
 create table if not exists public.admin_users (
   user_id uuid primary key references auth.users(id) on delete cascade,
   role text not null default 'admin' check (role in ('admin','desk1','desk2','desk3')),
+  staff_email text,
   added_at timestamptz not null default now()
 );
 alter table public.admin_users add column if not exists role text not null default 'admin';
+alter table public.admin_users add column if not exists staff_email text;
 alter table public.admin_users drop constraint if exists admin_users_role_check;
 alter table public.admin_users add constraint admin_users_role_check check (role in ('admin','desk1','desk2','desk3'));
 
@@ -179,8 +181,9 @@ create policy "Kemlan staff can view applications" on public.loan_applications
   for select to authenticated using ((select public.is_kemlan_admin()));
 
 drop policy if exists "Admins can view their own allowlist entry" on public.admin_users;
-create policy "Admins can view their own allowlist entry" on public.admin_users
-  for select to authenticated using (user_id = (select auth.uid()));
+drop policy if exists "Staff and admins can view staff directory" on public.admin_users;
+create policy "Staff and admins can view staff directory" on public.admin_users
+  for select to authenticated using (user_id = (select auth.uid()) or (select public.is_kemlan_admin()));
 
 revoke all on public.loan_applications from anon, authenticated;
 revoke insert (status, created_at) on public.loan_applications from anon, authenticated;
@@ -327,6 +330,6 @@ grant execute on function public.record_followup_document(text, jsonb) to anon, 
 
 notify pgrst, 'reload schema';
 
--- After adding the staff account in Supabase Auth > Users, run this with their email:
--- insert into public.admin_users (user_id)
--- select id from auth.users where email = 'manager@kemlanfinancing.com';
+-- After adding the first admin in Supabase Auth > Users, register it with its email:
+-- insert into public.admin_users (user_id, role, staff_email)
+-- select id, 'admin', email from auth.users where email = 'manager@kemlanfinancing.com';

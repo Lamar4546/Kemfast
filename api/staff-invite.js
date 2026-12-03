@@ -63,7 +63,7 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates,return=minimal'
       },
-      body: JSON.stringify({ user_id: invitedUserId, role })
+      body: JSON.stringify({ user_id: invitedUserId, role, staff_email: email })
     });
     if (!grantResponse.ok) {
       return json(res, 502, { error: 'The invitation email was sent, but dashboard access could not be granted. Ask an administrator to finish adding this account.' });
