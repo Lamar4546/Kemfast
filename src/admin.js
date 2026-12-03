@@ -41,7 +41,7 @@ const deletedDetailOption = document.createElement('option');
 deletedDetailOption.value = 'deleted'; deletedDetailOption.textContent = 'Deleted · archived'; deletedDetailOption.disabled = true;
 document.querySelector('#detail-status').append(deletedDetailOption);
 const SHARED_STATUS_PAGES = new Set(['approved','rejected','fraud','cancelled','disbursed','deleted']);
-const DESK3_REPORT_SECTIONS = [
+const CREDIT_ASSESSMENT_SECTIONS = [
   { title: '1. File receipt and pre-assessment', fields: [
     { key: 'documents_received', label: 'Documents received from Desk 1', type: 'checks', options: ['Desk 1 verification report','Loan application form','Required documents'] },
     { key: 'security_type', label: 'Loan security route', type: 'select', options: ['Salary deduction','Guarantor','Standing order','Collateral','Not applicable'] }
@@ -124,23 +124,23 @@ const DESK3_REPORT_SECTIONS = [
     { key: 'analyst_report', label: 'Analyst report summary', type: 'textarea', required: true }
   ] }
 ];
-const REPORT_LABELS = Object.fromEntries(DESK3_REPORT_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
+const REPORT_LABELS = Object.fromEntries(CREDIT_ASSESSMENT_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
 
 function missingRequiredDocuments(row) {
   const uploaded = new Set((Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).map(file => file?.document_type));
   return REQUIRED_DOCUMENT_TYPES.filter(type => !uploaded.has(type));
 }
 
-function renderDesk3Report(row) {
-  const root = document.querySelector('#desk3-report-fields');
+function renderCreditAssessment(row) {
+  const root = document.querySelector('#credit-assessment-fields');
   root.replaceChildren();
-  for (const sectionData of DESK3_REPORT_SECTIONS) {
-    const section = document.createElement('fieldset'); section.className = 'desk3-report-section';
+  for (const sectionData of CREDIT_ASSESSMENT_SECTIONS) {
+    const section = document.createElement('fieldset'); section.className = 'assessment-report-section';
     const legend = document.createElement('legend'); legend.textContent = sectionData.title; section.append(legend);
-    const grid = document.createElement('div'); grid.className = 'desk3-report-grid';
+    const grid = document.createElement('div'); grid.className = 'assessment-report-grid';
     for (const field of sectionData.fields) {
       const wrapper = document.createElement(field.type === 'checks' ? 'fieldset' : 'div');
-      wrapper.className = `desk3-report-field${field.type === 'checks' ? ' report-check-group' : ''}${field.type === 'textarea' || field.type === 'checks' ? ' report-field-wide' : ''}`;
+      wrapper.className = `assessment-report-field${field.type === 'checks' ? ' report-check-group' : ''}${field.type === 'textarea' || field.type === 'checks' ? ' report-field-wide' : ''}`;
       if (field.type === 'checks') {
         const caption = document.createElement('legend'); caption.textContent = field.label; wrapper.append(caption);
         const options = document.createElement('div'); options.className = 'report-check-options';
@@ -174,8 +174,8 @@ function renderDesk3Report(row) {
     }
     section.append(grid); root.append(section);
   }
-  const report = row.desk3_assessment || {};
-  for (const field of DESK3_REPORT_SECTIONS.flatMap(section => section.fields)) {
+  const report = row.desk2_assessment || {};
+  for (const field of CREDIT_ASSESSMENT_SECTIONS.flatMap(section => section.fields)) {
     const value = report[field.key];
     if (field.type === 'checks') {
       const selected = Array.isArray(value) ? value : [];
@@ -192,10 +192,10 @@ function renderDesk3Report(row) {
   if (dateInput && !dateInput.value) dateInput.value = new Date().toISOString().slice(0, 10);
 }
 
-function collectDesk3Report() {
-  const root = document.querySelector('#desk3-report-fields');
+function collectCreditAssessment() {
+  const root = document.querySelector('#credit-assessment-fields');
   const report = {};
-  for (const field of DESK3_REPORT_SECTIONS.flatMap(section => section.fields)) {
+  for (const field of CREDIT_ASSESSMENT_SECTIONS.flatMap(section => section.fields)) {
     if (field.type === 'checks') {
       report[field.key] = [...root.querySelectorAll(`input[name="${field.key}"]:checked`)].map(input => input.value);
     } else {
@@ -207,11 +207,11 @@ function collectDesk3Report() {
   return report;
 }
 
-function formatDesk3Report(report) {
+function formatCreditAssessment(report) {
   if (!report || typeof report !== 'object') return report ?? '';
   const extraLabels = { management_decision: 'Management decision', approved_amount: 'Management approved amount (JMD)', approved_term: 'Management approved term' };
   const lines = [];
-  for (const section of DESK3_REPORT_SECTIONS) {
+  for (const section of CREDIT_ASSESSMENT_SECTIONS) {
     const entries = section.fields.filter(field => report[field.key] !== null && report[field.key] !== undefined && report[field.key] !== '')
       .map(field => `${field.label}: ${Array.isArray(report[field.key]) ? report[field.key].join(', ') || 'None selected' : report[field.key]}`);
     if (entries.length) lines.push(section.title, ...entries, '');
@@ -439,12 +439,12 @@ function setAdminPage(page, options = {}) {
 
 function applicationViewTitle(options) {
   if (options.source === 'qr') return 'QR applications';
-  if (options.stage === 'admin_review') return 'Desk 3 reports for Admin';
+  if (options.stage === 'admin_review') return 'Desk 2 reports for Admin';
   return ({ incomplete: 'Incomplete applications', new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications', disbursed: 'Disbursed applications', deleted: 'Deleted applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
   if (options.source === 'qr') return 'Applications submitted from the QR code landing page.';
-  if (options.stage === 'admin_review') return 'Desk 3 credit risk and fraud assessments awaiting the administrator’s final decision.';
+  if (options.stage === 'admin_review') return 'Desk 2 credit risk and fraud assessments awaiting the administrator’s final decision.';
   return ({ incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator and moving through agreement preparation or awaiting disbursement.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.', disbursed: 'Loans Desk 3 has marked as disbursed.', deleted: 'Applications removed from active work and retained here for administrator audit.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
 function deskViewTitle(desk) { return ({ desk1: 'Desk 1 overview', desk2: 'Desk 2 overview', desk3: 'Desk 3 overview' })[desk] || 'Desk overview'; }
@@ -480,7 +480,7 @@ function localDateKey(date) {
 function statusLabel(status) {
   return ({ new: 'New enquiry', incomplete: 'Incomplete', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled', disbursed: 'Disbursed', deleted: 'Deleted' })[status] || 'New enquiry';
 }
-function stageLabel(stage) { return ({ desk1_intake: 'Desk 1 · Intake', desk2_review: 'Desk 2 · Review', desk3_assessment: 'Desk 3 · Credit report', admin_review: 'Admin · Decision', desk2_final: 'Desk 2 · Final review', desk3_agreement: 'Desk 3 · Agreement', complete: 'Complete' })[stage] || 'Desk 1 · Intake'; }
+function stageLabel(stage) { return ({ desk1_intake: 'Desk 1 · Intake', desk2_review: 'Desk 2 · Review', admin_review: 'Admin · Decision', desk2_final: 'Desk 2 · Final review', desk3_agreement: 'Desk 3 · Agreement', complete: 'Complete' })[stage] || 'Desk 1 · Intake'; }
 
 async function updateApplicationStatus(row, status, control) {
   control.disabled = true;
@@ -560,8 +560,8 @@ async function deleteApplication(row, button) {
   }
 }
 
-const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk3_assessment_notes: 'Desk 3 · Assessment notes', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent' };
-FIELD_LABELS.desk3_assessment = 'Desk 3 · Credit risk and fraud report';
+const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk2_assessment_notes: 'Desk 2 · Credit assessment notes', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent' };
+FIELD_LABELS.desk2_assessment = 'Desk 2 · Credit risk and fraud report';
 const DETAIL_GROUPS = [
   ['Personal details', ['first_name', 'middle_name', 'last_name', 'date_of_birth', 'trn', 'id_type', 'phone', 'other_phone', 'email']],
   ['Home address', ['home_address', 'town', 'parish', 'residence', 'time_at_address']],
@@ -569,9 +569,9 @@ const DETAIL_GROUPS = [
   ['Loan request', ['loan_amount', 'loan_term', 'loan_purpose', 'repayment_route', 'promo_code', 'loan_explanation']],
   ['References', ['family_ref_name', 'family_ref_phone', 'family_ref_relationship', 'family_ref_address', 'other_ref_name', 'other_ref_phone', 'other_ref_relationship', 'other_ref_address']],
   ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent']],
-  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'desk2_recommended_amount', 'desk3_assessment', 'desk3_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
+  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'desk2_recommended_amount', 'desk2_assessment', 'desk2_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
 ];
-const WORKFLOW_NOTE_KEYS = ['desk1_notes','desk2_review_notes','desk2_recommendation','desk3_assessment_notes','admin_review_notes','admin_decision','desk2_final_notes','desk3_agreement_notes'];
+const WORKFLOW_NOTE_KEYS = ['desk1_notes','desk2_review_notes','desk2_recommendation','desk2_assessment_notes','admin_review_notes','admin_decision','desk2_final_notes','desk3_agreement_notes'];
 
 function fieldValue(row, key) {
   if (key === 'created_at') return dateTimeLabel(row[key]);
@@ -580,7 +580,7 @@ function fieldValue(row, key) {
   if (key === 'status') return statusLabel(row[key] || 'new');
   if (key === 'workflow_stage') return stageLabel(row[key]);
   if (key === 'assigned_desk') return row[key] === 'admin' ? 'Administrator' : `Desk ${String(row[key] || 'desk1').slice(-1)}`;
-  if (key === 'desk3_assessment') return formatDesk3Report(row[key]);
+  if (key === 'desk2_assessment') return formatCreditAssessment(row[key]);
   if (['net_pay','loan_amount','desk2_recommended_amount'].includes(key) && row[key] !== null && row[key] !== undefined) return `JMD $${Number(row[key]).toLocaleString('en-JM')}`;
   if (Array.isArray(row[key])) return row[key].join(', ') || 'None selected';
   if (typeof row[key] === 'boolean') return row[key] ? 'Yes' : 'No';
@@ -877,7 +877,7 @@ function printApplication(row) {
 function configureWorkflow(row) {
   const card = document.querySelector('#workflow-card');
   const stage = row.workflow_stage || 'desk1_intake';
-  const eligible = !row.deleted_at && ((staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && stage === 'desk2_review') || (staffRole === 'desk3' && ['desk3_assessment','desk3_agreement'].includes(stage)) || (staffRole === 'admin' && stage === 'admin_review'));
+  const eligible = !row.deleted_at && ((staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && stage === 'desk2_review') || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review'));
   card.hidden = !eligible;
   document.querySelector('#admin-status-card').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
   document.querySelector('.request-document-card').hidden = Boolean(row.deleted_at);
@@ -885,20 +885,18 @@ function configureWorkflow(row) {
   document.querySelector('#reject-application').hidden = !(staffRole === 'desk1' && stage === 'desk1_intake');
   const config = {
     desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
-    desk2_review: ['Desk 2 · Applicant review', 'Review Desk 1’s notes, double-check every required document, and record risk, affordability, and public-source findings. Recommend an amount for Admin to decide.', 'Send findings to Desk 3', 'recommendation'],
-    admin: ['Admin · Final decision', 'Review Desk 1, Desk 2 and Desk 3’s report before recording the management decision. Approved applications go to Desk 3 for agreement and disbursement.', 'Send decision to Desk 3', 'decision'],
-    desk3_assessment: ['Desk 3 · Credit risk and fraud report', 'Complete the underwriting report from the attached Desk 3 form. The report and your recommendation will be sent to Admin.', 'Submit report to Admin', 'report'],
+    desk2_review: ['Desk 2 · Credit risk and fraud report', 'Review Desk 1’s notes, double-check all required documents, and complete the attached underwriting report. Your findings and recommendation go directly to Admin.', 'Submit report to Admin', 'report'],
+    admin: ['Admin · Final decision', 'Review Desk 1 and Desk 2’s notes and assessment before recording the management decision. Approved applications go to Desk 3 for agreement and disbursement.', 'Send decision to Desk 3', 'decision'],
     desk3_agreement: ['Desk 3 · Agreement and disbursement', 'Prepare the agreement, record the disbursement details, and mark the loan disbursed when funds are released.', 'Mark loan as disbursed', null]
   };
   const key = staffRole === 'desk2' ? stage : staffRole === 'desk3' ? stage : staffRole;
   const entry = config[key];
   if (!eligible || !entry) return;
-  const isReport = staffRole === 'desk3' && stage === 'desk3_assessment';
-  const isDesk2Review = staffRole === 'desk2' && stage === 'desk2_review';
-  const isAdminDecisionWithReport = staffRole === 'admin' && stage === 'admin_review' && Boolean(row.desk3_assessment);
-  const reportFields = document.querySelector('#desk3-report-fields');
+  const isReport = staffRole === 'desk2' && stage === 'desk2_review';
+  const isAdminDecisionWithReport = staffRole === 'admin' && stage === 'admin_review' && Boolean(row.desk2_assessment);
+  const reportFields = document.querySelector('#credit-assessment-fields');
   reportFields.hidden = !isReport;
-  if (isReport) renderDesk3Report(row);
+  if (isReport) renderCreditAssessment(row);
   document.querySelector('#workflow-title').textContent = entry[0];
   const missing = missingRequiredDocuments(row);
   document.querySelector('#workflow-help').textContent = staffRole === 'desk1' && missing.length
@@ -906,7 +904,7 @@ function configureWorkflow(row) {
     : entry[1];
   document.querySelector('label[for="workflow-notes"]').textContent = staffRole === 'desk3' && stage === 'desk3_agreement' ? 'Agreement and disbursement notes' : 'Review notes';
   document.querySelector('#workflow-notes').placeholder = isReport ? 'Optional additional notes for Admin.' : staffRole === 'desk1' ? 'Confirm documents are complete and legible. Record any missing, unclear, or inconsistent information.' : staffRole === 'desk2' ? 'Record risk assessment, affordability findings, document double-checks, and public-source URLs.' : staffRole === 'desk3' ? 'Record the agreement reference, repayment terms, disbursement date, and payment reference.' : 'Record your final decision and any conditions.';
-  document.querySelector('#workflow-notes').value = row[({ desk1:'desk1_notes', desk2_review:'desk2_review_notes', desk3_assessment:'desk3_assessment_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3_agreement:'desk3_agreement_notes' })[key]] || '';
+  document.querySelector('#workflow-notes').value = row[({ desk1:'desk1_notes', desk2_review:'desk2_review_notes', desk2_assessment:'desk2_assessment_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3_agreement:'desk3_agreement_notes' })[key]] || '';
   document.querySelector('#advance-workflow').textContent = entry[2];
   document.querySelector('#advance-workflow').disabled = staffRole === 'desk1' && missing.length > 0;
   const choice = document.querySelector('#workflow-choice');
@@ -915,22 +913,20 @@ function configureWorkflow(row) {
   const amountInput = document.querySelector('#workflow-amount');
   const termLabel = document.querySelector('#workflow-term-label');
   const termInput = document.querySelector('#workflow-term');
-  choice.hidden = !entry[3]; choiceLabel.hidden = !entry[3];
+  const hasChoice = entry[3] === 'recommendation' || entry[3] === 'decision';
+  choice.hidden = !hasChoice; choiceLabel.hidden = !hasChoice;
   choice.innerHTML = '';
-  if (entry[3] === 'recommendation') {
-    choiceLabel.textContent = 'Affordability recommendation';
-    choice.innerHTML = '<option value="">Choose recommendation</option><option value="approve">Recommend approval</option><option value="review">Needs further review</option><option value="decline">Recommend decline</option>';
-  } else if (entry[3] === 'decision') {
+  if (entry[3] === 'decision') {
     choiceLabel.textContent = 'Administrative decision';
     choice.innerHTML = '<option value="">Choose decision</option><option value="approve">Approve</option><option value="approve_with_conditions">Approve with conditions</option><option value="reject">Decline application</option><option value="fraud">Mark as fraud</option><option value="cancel">Cancel application</option>';
   }
-  amountLabel.hidden = !(isDesk2Review || isAdminDecisionWithReport);
-  amountInput.hidden = !(isDesk2Review || isAdminDecisionWithReport);
+  amountLabel.hidden = !isAdminDecisionWithReport;
+  amountInput.hidden = !isAdminDecisionWithReport;
   amountLabel.textContent = isAdminDecisionWithReport ? 'Management approved amount (JMD)' : 'Recommended loan amount (JMD)';
   amountInput.max = String(row.loan_amount || '');
-  amountInput.value = isAdminDecisionWithReport ? (row.desk3_assessment.approved_amount || row.desk3_assessment.maximum_recommended_loan_amount || row.desk2_recommended_amount || '') : (row.desk2_recommended_amount || '');
+  amountInput.value = isAdminDecisionWithReport ? (row.desk2_assessment.approved_amount || row.desk2_assessment.maximum_recommended_loan_amount || row.desk2_recommended_amount || '') : '';
   termLabel.hidden = !isAdminDecisionWithReport; termInput.hidden = !isAdminDecisionWithReport;
-  termInput.value = row.desk3_assessment?.approved_term || row.desk3_assessment?.recommended_term || '';
+  termInput.value = row.desk2_assessment?.approved_term || row.desk2_assessment?.recommended_term || '';
 }
 
 document.querySelector('#advance-workflow').addEventListener('click', async event => {
@@ -941,26 +937,27 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   const selected = document.querySelector('#workflow-choice').value;
   const stage = selectedApplication.workflow_stage || 'desk1_intake';
   const amountInput = document.querySelector('#workflow-amount');
-  const recommendedAmount = staffRole === 'desk2' && stage === 'desk2_review' && selected === 'approve' ? Number(amountInput.value) : null;
-  if (staffRole === 'desk2' && stage === 'desk2_review' && selected === 'approve' && (!recommendedAmount || recommendedAmount < 1 || recommendedAmount > Number(selectedApplication.loan_amount))) {
-    error.textContent = `Enter a recommended amount between JMD $1 and the requested JMD $${Number(selectedApplication.loan_amount).toLocaleString('en-JM')}.`;
-    error.hidden = false;
-    return;
-  }
-  let report = staffRole === 'desk3' && stage === 'desk3_assessment' ? collectDesk3Report() : null;
+  let report = staffRole === 'desk2' && stage === 'desk2_review' ? collectCreditAssessment() : null;
   if (report && (!report.analyst_report || !report.recommendation || report.certification_confirmed !== 'Yes')) {
     error.textContent = 'Complete the analyst report, choose a recommendation, and confirm the analyst certification.'; error.hidden = false; return;
   }
-  if (staffRole === 'admin' && selectedApplication.desk3_assessment && ['approve','approve_with_conditions'].includes(selected)) {
+  const reportRecommendation = report?.recommendation;
+  const desk2Recommendation = reportRecommendation === 'approve' || reportRecommendation === 'approve_with_conditions' ? 'approve' : reportRecommendation === 'decline' ? 'decline' : 'review';
+  const recommendedAmount = report && desk2Recommendation === 'approve' ? Number(report.maximum_recommended_loan_amount) : null;
+  if (report && desk2Recommendation === 'approve' && (!recommendedAmount || recommendedAmount < 1 || recommendedAmount > Number(selectedApplication.loan_amount))) {
+    error.textContent = `Enter a maximum recommended amount between JMD $1 and the requested JMD $${Number(selectedApplication.loan_amount).toLocaleString('en-JM')}.`;
+    error.hidden = false; return;
+  }
+  if (staffRole === 'admin' && selectedApplication.desk2_assessment && ['approve','approve_with_conditions'].includes(selected)) {
     const approvedAmount = Number(amountInput.value);
     const approvedTerm = document.querySelector('#workflow-term').value.trim();
     if (!approvedAmount || approvedAmount < 1 || approvedAmount > Number(selectedApplication.loan_amount) || !approvedTerm) {
       error.textContent = 'Enter an approved loan amount within the requested amount and the approved term.'; error.hidden = false; return;
     }
-    report = { ...selectedApplication.desk3_assessment, management_decision: selected, approved_amount: approvedAmount, approved_term: approvedTerm };
+    report = { ...selectedApplication.desk2_assessment, management_decision: selected, approved_amount: approvedAmount, approved_term: approvedTerm };
   }
   const reportNotes = report?.analyst_report || '';
-  const body = { p_application_id: selectedApplication.id, p_notes: notes || reportNotes, p_recommendation: staffRole === 'desk2' && stage === 'desk2_review' ? selected : null, p_recommended_amount: recommendedAmount, p_decision: staffRole === 'admin' ? selected : null, p_report: report };
+  const body = { p_application_id: selectedApplication.id, p_notes: notes || reportNotes, p_recommendation: report ? desk2Recommendation : null, p_recommended_amount: recommendedAmount, p_decision: staffRole === 'admin' ? selected : null, p_report: report };
   button.disabled = true;
   try {
     const response = await fetch(`${URL}/rest/v1/rpc/advance_application`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
