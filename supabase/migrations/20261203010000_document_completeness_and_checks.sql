@@ -100,6 +100,7 @@ create index if not exists application_document_checks_application_idx
 alter table public.application_document_checks enable row level security;
 revoke all on public.application_document_checks from anon, authenticated;
 grant select on public.application_document_checks to authenticated;
+grant insert on public.application_document_checks to service_role;
 drop policy if exists "Assigned staff can view document checks" on public.application_document_checks;
 create policy "Assigned staff can view document checks" on public.application_document_checks
   for select to authenticated using (
@@ -110,6 +111,9 @@ create policy "Assigned staff can view document checks" on public.application_do
           or a.assigned_desk = (select public.kemlan_staff_role()))
     )
   );
+drop policy if exists "Server can save document checks" on public.application_document_checks;
+create policy "Server can save document checks" on public.application_document_checks
+  for insert to service_role with check (true);
 
 create or replace function public.set_application_status(p_application_id uuid, p_status text, p_notes text default null)
 returns void language plpgsql security definer set search_path = ''

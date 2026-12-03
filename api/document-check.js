@@ -118,6 +118,7 @@ export default async function handler(req, res) {
       const saveError = await saveResponse.json().catch(() => ({}));
       const code = String(saveError.code || '');
       if (code === 'PGRST205' || code === '42P01') return json(res, 502, { error: 'The document was analyzed, but Supabase could not find application_document_checks. Apply supabase/migrations/20261203010000_document_completeness_and_checks.sql in SQL Editor, then retry.' });
+      if (code === '42501') return json(res, 502, { error: 'The document was analyzed, but Supabase denied permission to save the check. Apply supabase/migrations/20261203030000_document_check_insert_access.sql in SQL Editor, then retry.' });
       return json(res, 502, { error: `The document was analyzed, but the result could not be saved${code ? ` (${code})` : ''}. Apply the document-check migration in Supabase and retry.` });
     }
     return json(res, 200, summary);
