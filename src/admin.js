@@ -50,10 +50,12 @@ function setSignedIn(signedIn) {
   document.querySelector('.dashboard-title-role')?.remove();
   document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
     const page = button.dataset.page;
-    button.hidden = !signedIn || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole));
+    const desk1IncompletePage = staffRole === 'desk1' && page === 'applications' && button.dataset.status === 'incomplete';
+    button.hidden = !signedIn || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole) && !desk1IncompletePage);
   });
   document.querySelectorAll('.sidebar-nav .nav-caption').forEach(caption => {
-    caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','DESKS'].includes(caption.textContent.trim());
+    const captionText = caption.textContent.trim();
+    caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','DESKS'].includes(captionText) && !(staffRole === 'desk1' && captionText === 'APPLICATIONS');
   });
   const reviewProcessing = document.querySelector('#review-pending');
   const viewNew = document.querySelector('#show-new');
