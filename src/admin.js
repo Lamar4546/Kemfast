@@ -626,7 +626,10 @@ window.addEventListener('afterprint', () => document.body.classList.remove('prin
 async function signInWithToken(token) {
   accessToken = token;
   try {
-    const roleResponse = await fetch(`${URL}/rest/v1/admin_users?select=role&limit=1`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    const identityResponse = await fetch(`${URL}/auth/v1/user`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (!identityResponse.ok) throw new Error('Your session has expired. Please sign in again.');
+    const identity = await identityResponse.json();
+    const roleResponse = await fetch(`${URL}/rest/v1/admin_users?select=role&user_id=eq.${encodeURIComponent(identity.id)}&limit=1`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!roleResponse.ok) throw new Error('Could not verify staff permissions. Apply supabase/desk-workflow.sql, then sign in again.');
     const staff = await roleResponse.json(); staffRole = staff[0]?.role;
     if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
