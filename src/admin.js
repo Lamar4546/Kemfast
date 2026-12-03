@@ -633,6 +633,7 @@ function configureWorkflow(row) {
   const stage = row.workflow_stage || 'desk1_intake';
   const eligible = (staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && ['desk2_review','desk2_final'].includes(stage)) || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review');
   card.hidden = !eligible;
+  document.querySelector('#reject-application').hidden = !(staffRole === 'desk1' && stage === 'desk1_intake');
   const config = {
     desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
     desk2_review: ['Desk 2 · Applicant review', 'Record affordability analysis and public source checks. Include the source URLs and factual findings in your notes.', 'Send findings to Admin', 'recommendation'],
@@ -678,6 +679,28 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
     const response = await fetch(`${URL}/rest/v1/rpc/advance_application`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || 'Could not transfer this application. Check that the desk workflow schema has been applied.');
+    await loadApplications();
+    detailsModal.close();
+  } catch (cause) { error.textContent = cause.message; error.hidden = false; }
+  finally { button.disabled = false; }
+});
+
+document.querySelector('#reject-application').addEventListener('click', async event => {
+  if (!selectedApplication) return;
+  const notes = document.querySelector('#workflow-notes').value.trim();
+  const error = document.querySelector('#workflow-error');
+  error.hidden = true;
+  if (!notes) { error.textContent = 'Add a short reason for rejecting this application.'; error.hidden = false; return; }
+  if (!window.confirm(`Reject ${selectedApplication.first_name} ${selectedApplication.last_name}’s application? The administrator can review the decision.`)) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch(`${URL}/rest/v1/rpc/set_application_status`, {
+      method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_application_id: selectedApplication.id, p_status: 'rejected', p_notes: notes })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || 'Could not reject this application. Apply the Desk 1 rejection migration in Supabase, then retry.');
     await loadApplications();
     detailsModal.close();
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }

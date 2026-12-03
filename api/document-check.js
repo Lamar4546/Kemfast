@@ -114,7 +114,12 @@ export default async function handler(req, res) {
       method: 'POST', headers: { ...privilegedHeaders(serviceKey), 'Content-Type': 'application/json', Prefer: 'return=minimal' },
       body: JSON.stringify({ application_id: applicationId, document_path: path, document_name: String(file.name || 'Applicant document').slice(0, 180), result: summary, checked_by: user.id, staff_role: staff.role })
     });
-    if (!saveResponse.ok) return json(res, 502, { error: 'The document was analyzed, but the result could not be saved. Apply the document-check migration in Supabase and retry.' });
+    if (!saveResponse.ok) {
+      const saveError = await saveResponse.json().catch(() => ({}));
+      const code = String(saveError.code || '');
+      if (code === 'PGRST205' || code === '42P01') return json(res, 502, { error: 'The document was analyzed, but Supabase could not find application_document_checks. Apply supabase/migrations/20261203010000_document_completeness_and_checks.sql in SQL Editor, then retry.' });
+      return json(res, 502, { error: `The document was analyzed, but the result could not be saved${code ? ` (${code})` : ''}. Apply the document-check migration in Supabase and retry.` });
+    }
     return json(res, 200, summary);
   } catch (error) {
     return json(res, 502, { error: error.message || 'Could not contact secure document analysis.' });
