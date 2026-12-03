@@ -359,7 +359,7 @@ async function deleteApplication(row, button) {
   }
 }
 
-const FIELD_LABELS = { created_at: 'Submitted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 intake notes', desk2_review_notes: 'Desk 2 findings / public source checks', desk2_recommendation: 'Desk 2 affordability recommendation', admin_review_notes: 'Admin decision notes', admin_decision: 'Admin decision', desk2_final_notes: 'Desk 2 final review', desk3_agreement_notes: 'Desk 3 agreement draft', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent' };
+const FIELD_LABELS = { created_at: 'Submitted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement draft', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent' };
 const DETAIL_GROUPS = [
   ['Personal details', ['first_name', 'middle_name', 'last_name', 'date_of_birth', 'trn', 'id_type', 'phone', 'other_phone', 'email']],
   ['Home address', ['home_address', 'town', 'parish', 'residence', 'time_at_address']],
@@ -367,8 +367,9 @@ const DETAIL_GROUPS = [
   ['Loan request', ['loan_amount', 'loan_term', 'loan_purpose', 'repayment_route', 'promo_code', 'loan_explanation']],
   ['References', ['family_ref_name', 'family_ref_phone', 'family_ref_relationship', 'family_ref_address', 'other_ref_name', 'other_ref_phone', 'other_ref_relationship', 'other_ref_address']],
   ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent']],
-  ['Staff workflow and review notes', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes']]
+  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes']]
 ];
+const WORKFLOW_NOTE_KEYS = ['desk1_notes','desk2_review_notes','desk2_recommendation','admin_review_notes','admin_decision','desk2_final_notes','desk3_agreement_notes'];
 
 function fieldValue(row, key) {
   if (key === 'created_at') return dateTimeLabel(row[key]);
@@ -518,16 +519,21 @@ function showDetails(row) {
   for (const [heading, keys] of DETAIL_GROUPS) {
     const available = keys.filter(key => row[key] !== null && row[key] !== undefined && row[key] !== '');
     if (!available.length) continue;
-    const section = document.createElement('section'); section.className = 'detail-section';
+    const section = document.createElement('section'); section.className = `detail-section${heading === 'Desk notes and decisions' ? ' workflow-notes-section' : ''}`;
     const title = document.createElement('h3'); title.textContent = heading; section.append(title);
     const grid = document.createElement('div'); grid.className = 'modal-fields';
     for (const key of available) {
       const item = document.createElement('div'); item.className = 'modal-field';
+      if (WORKFLOW_NOTE_KEYS.includes(key)) item.classList.add('workflow-note');
       const label = document.createElement('span'); label.textContent = FIELD_LABELS[key];
       const value = document.createElement('strong'); value.textContent = String(fieldValue(row, key));
       item.append(label, value); grid.append(item);
     }
     section.append(grid); fields.append(section);
+  }
+  if (!WORKFLOW_NOTE_KEYS.some(key => typeof row[key] === 'string' && row[key].trim())) {
+    const emptyNotes = document.createElement('p'); emptyNotes.className = 'workflow-notes-empty'; emptyNotes.textContent = 'No desk notes have been recorded for this application yet.';
+    fields.querySelector('.workflow-notes-section')?.append(emptyNotes);
   }
   const source = document.createElement('p'); source.className = `details-source source-${applicationSource(row)}`;
   source.textContent = applicationSource(row) === 'unknown' ? 'Application source was not recorded for this older submission.' : `Application received through ${applicationSource(row) === 'qr' ? 'QR code' : 'website / direct link'}`;

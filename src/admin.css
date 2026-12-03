@@ -326,6 +326,10 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .required-document-list .document-received{color:#08745e;font-weight:700}
 .required-document-list .document-missing{color:#9b6300;font-weight:700}
 .document-check-history{display:grid;gap:8px;margin:10px 0 18px}
+.workflow-notes-section .workflow-note{grid-column:1/-1;display:grid;gap:6px;margin:8px 0;padding:12px 14px;border:1px solid #e4ecee;border-radius:10px;background:#f7fafb}
+.workflow-notes-section .workflow-note span{font-size:12px;font-weight:750;color:#075b7e}
+.workflow-notes-section .workflow-note strong{font-size:14px;font-weight:500;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.workflow-notes-empty{margin:12px 0;color:var(--admin-muted);font-size:14px}
 .document-check-note{margin:6px 0;color:var(--admin-muted);font-size:13px;line-height:1.45}
 .document-check-result{padding:13px 15px;border:1px solid var(--admin-line);border-left:4px solid #93a2ad;border-radius:10px;background:#fbfcfc}
 .document-check-result strong{font-size:14px}
