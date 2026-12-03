@@ -313,3 +313,17 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .view-staff #staff-page{display:grid}.sidebar-nav .nav-caption[hidden]{display:none!important}.applications-heading h2{line-height:1.2}.staff-list-message{min-height:20px;margin:10px 0}
 .view-desk-monitor .stats,.view-desk-monitor .applications-layout,.view-desk-monitor .activity-card,.view-desk-work .stats,.view-desk-work .dashboard-rail,.view-desk-work .activity-card,.view-desk-work #desk-monitor-page{display:none!important}.view-desk-work .applications-layout{display:block}.view-desk-work .applications-column{width:100%;min-width:0}.view-desk-monitor #desk-monitor-page{display:grid}.desk-monitor-page{gap:18px}.desk-monitor-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:24px 28px;border:1px solid var(--admin-line);border-radius:18px;background:#fff}.desk-monitor-heading h2{margin:4px 0;font-size:28px}.desk-monitor-heading p{margin:5px 0 0;color:var(--admin-muted)}.desk-monitor-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}.desk-monitor-stats article,.desk-activity-card{padding:22px 24px;border:1px solid var(--admin-line);border-radius:16px;background:#fff}.desk-monitor-stats article{display:grid;gap:8px}.desk-monitor-stats span{color:var(--admin-muted);font-weight:700}.desk-monitor-stats strong{font-size:34px;color:var(--admin-blue)}.desk-monitor-stats small{color:var(--admin-muted)}.desk-activity-card h3{margin:0;font-size:20px}.desk-activity-card>div:first-child p{margin:5px 0 16px;color:var(--admin-muted)}.activity-open-button{justify-self:start;border:0;background:transparent;color:var(--admin-blue);font:700 14px inherit;cursor:pointer;padding:5px 0}.view-desk-monitor .dashboard-content{max-width:1450px}
 @media(max-width:700px){.desk-monitor-heading{align-items:stretch;flex-direction:column;padding:20px 16px}.desk-monitor-stats{grid-template-columns:1fr}.desk-monitor-stats article,.desk-activity-card{padding:18px 16px}}
+
+/* Keep the admin navigation usable when the list is taller than the viewport. */
+#dashboard.admin-workspace{min-height:100vh;min-height:100dvh}
+.admin-sidebar{position:sticky;top:0;height:100vh;height:100dvh;min-height:0;overflow:hidden}
+.sidebar-brand,.sidebar-heading,.sidebar-foot{flex:0 0 auto}
+.sidebar-nav{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:4px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#536078 transparent;padding:0 0 10px}
+.sidebar-nav::-webkit-scrollbar{width:8px}
+.sidebar-nav::-webkit-scrollbar-thumb{border:2px solid #191a2e;border-radius:999px;background:#536078}
+.sidebar-nav::-webkit-scrollbar-track{background:transparent}
+.sidebar-nav .nav-caption{flex:0 0 auto;padding:18px 16px 7px;color:#aeb8cf;font-size:11px;letter-spacing:.11em}
+.sidebar-nav button{flex:0 0 auto;min-height:48px;font-size:14px;transition:background-color .18s ease,color .18s ease,border-color .18s ease}
+.sidebar-nav button:focus-visible{position:relative;z-index:1;outline:2px solid #67d9d1;outline-offset:-3px}
+.sidebar-foot{padding-bottom:max(15px,env(safe-area-inset-bottom))}
+@media(max-width:820px){.admin-sidebar{position:static;height:auto;min-height:0;overflow:visible}.sidebar-nav{flex:0 1 auto;min-height:0;flex-direction:row;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#536078 transparent}.sidebar-nav .nav-caption{display:none}.sidebar-nav button{min-height:42px}.sidebar-nav::-webkit-scrollbar{height:6px;width:auto}}
