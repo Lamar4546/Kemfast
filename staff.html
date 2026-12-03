@@ -57,6 +57,7 @@
             <span class="nav-caption">APPLICATIONS</span>
             <button type="button" data-page="applications">▤ <span>All applications</span></button>
             <button type="button" data-page="applications" data-status="new">◷ <span>New enquiries</span></button>
+            <button type="button" data-page="applications" data-status="incomplete">! <span>Incomplete</span></button>
             <button type="button" data-page="applications" data-status="processing">◷ <span>Processing</span></button>
             <button type="button" data-page="applications" data-status="approved">✓ <span>Approved</span></button>
             <button type="button" data-page="applications" data-status="rejected">× <span>Rejected</span></button>
@@ -90,7 +91,7 @@
                   <div class="applications-heading"><div><div id="application-page-eyebrow" class="eyebrow dark-eyebrow">APPLICATIONS</div><h2 id="application-page-title">Recent applications</h2><p id="application-page-description">Review a submission, update its status, or print it to PDF.</p></div><button id="refresh" class="refresh-button" type="button">↻ &nbsp; Refresh</button></div>
                   <div class="application-filters" aria-label="Filter applications">
                     <label class="search-field"><span>Search</span><input id="application-search" type="search" placeholder="Name, email, phone…" /></label>
-                    <label class="filter-field"><span>Status</span><select id="status-filter"><option value="all">All statuses</option><option value="new">New</option><option value="processing">Processing</option><option value="pending_approval">Processing (legacy)</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="fraud">Fraud</option><option value="cancelled">Cancelled</option></select></label>
+                    <label class="filter-field"><span>Status</span><select id="status-filter"><option value="all">All statuses</option><option value="incomplete">Incomplete</option><option value="new">New</option><option value="processing">Processing</option><option value="pending_approval">Processing (legacy)</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="fraud">Fraud</option><option value="cancelled">Cancelled</option></select></label>
                     <label class="filter-field"><span>Source</span><select id="source-filter"><option value="all">All sources</option><option value="qr">QR code</option><option value="website">Website / direct</option><option value="unknown">Not recorded</option></select></label>
                     <label class="date-filter"><span>From date</span><input id="from-date" type="date" /></label>
                     <label class="date-filter"><span>To date</span><input id="to-date" type="date" /></label>
@@ -106,6 +107,7 @@
               <section class="overview-card" aria-labelledby="status-overview-title">
                 <h2 id="status-overview-title">Status breakdown</h2>
                 <div class="overview-status"><div><span>New</span><strong id="breakdown-new-count">—</strong></div><div class="overview-track"><span id="breakdown-new-bar"></span></div></div>
+                <div class="overview-status"><div><span>Incomplete</span><strong id="breakdown-incomplete-count">—</strong></div><div class="overview-track"><span id="breakdown-incomplete-bar"></span></div></div>
                 <div class="overview-status"><div><span>Processing</span><strong id="breakdown-pending-count">—</strong></div><div class="overview-track"><span id="breakdown-pending-bar"></span></div></div>
                 <div class="overview-status"><div><span>Approved</span><strong id="breakdown-approved-count">—</strong></div><div class="overview-track"><span id="breakdown-approved-bar"></span></div></div>
                 <div class="overview-status"><div><span>Rejected</span><strong id="breakdown-rejected-count">—</strong></div><div class="overview-track"><span id="breakdown-rejected-bar"></span></div></div>
