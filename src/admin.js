@@ -23,6 +23,12 @@ let activeDesk = null;
 let applicationRows = [];
 let activityRows = [];
 const PAGE_SIZE = 20;
+const REQUIRED_DOCUMENT_TYPES = ['Government ID', 'TRN', 'Recent photograph', 'Proof of address / JP letter', '3 months payslips', '2 months bank statements'];
+
+function missingRequiredDocuments(row) {
+  const uploaded = new Set((Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).map(file => file?.document_type));
+  return REQUIRED_DOCUMENT_TYPES.filter(type => !uploaded.has(type));
+}
 
 function showError(message) {
   if (!errorBox) { console.error(message); return; }
@@ -76,6 +82,7 @@ async function loadApplications() {
   document.querySelector('#requested-total').textContent = new Intl.NumberFormat('en-JM', { style: 'currency', currency: 'JMD', maximumFractionDigits: 0 }).format(totalRequested);
   const totals = {
     new: applications.filter(row => !row.status || row.status === 'new').length,
+    incomplete: applications.filter(row => row.status === 'incomplete').length,
     pending: applications.filter(row => ['processing','pending_approval'].includes(row.status)).length,
     approved: applications.filter(row => row.status === 'approved').length,
     rejected: applications.filter(row => row.status === 'rejected').length,
@@ -100,7 +107,7 @@ async function loadApplications() {
     tr.dataset.desk = row.assigned_desk || 'desk1';
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
-    const actions = staffRole === 'admin' ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option></select><button type="button" class="delete-application" aria-label="Delete application for ${safe(row.first_name)} ${safe(row.last_name)}">Delete</button>` : `<span class="workflow-stage-label">${safe(stageLabel(row.workflow_stage))}</span>`;
+    const actions = staffRole === 'admin' ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option></select><button type="button" class="delete-application" aria-label="Delete application for ${safe(row.first_name)} ${safe(row.last_name)}">Delete</button>` : `<span class="workflow-stage-label">${safe(stageLabel(row.workflow_stage))}</span>`;
     tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
@@ -196,11 +203,11 @@ function setAdminPage(page, options = {}) {
 
 function applicationViewTitle(options) {
   if (options.source === 'qr') return 'QR applications';
-  return ({ new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications' })[options.status] || 'All applications';
+  return ({ incomplete: 'Incomplete applications', new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
   if (options.source === 'qr') return 'Applications submitted from the QR code landing page.';
-  return ({ new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator or completed by Desk 3.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.' })[options.status] || 'Search, review, print, and update submitted applications.';
+  return ({ incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator or completed by Desk 3.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
 function deskViewTitle(desk) { return ({ desk1: 'Desk 1 overview', desk2: 'Desk 2 overview', desk3: 'Desk 3 overview' })[desk] || 'Desk overview'; }
 function deskViewDescription(desk) { return ({ desk1: 'Monitor intake work, document checks, and staff handoffs.', desk2: 'Monitor affordability reviews, public-source findings, and recommendations.', desk3: 'Monitor agreement drafting and file completion.' })[desk] || 'Review desk workload and recent actions.'; }
@@ -233,7 +240,7 @@ function localDateKey(date) {
 }
 
 function statusLabel(status) {
-  return ({ new: 'New enquiry', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled' })[status] || 'New enquiry';
+  return ({ new: 'New enquiry', incomplete: 'Incomplete', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled' })[status] || 'New enquiry';
 }
 function stageLabel(stage) { return ({ desk1_intake: 'Desk 1 · Intake', desk2_review: 'Desk 2 · Review', admin_review: 'Admin · Decision', desk2_final: 'Desk 2 · Final review', desk3_agreement: 'Desk 3 · Agreement', complete: 'Complete' })[stage] || 'Desk 1 · Intake'; }
 
@@ -348,6 +355,56 @@ async function getDocumentLink(row, file, download = false) {
   return result;
 }
 
+function documentCheckLabel(verdict) {
+  return ({ possible_tampering: 'Possible tampering signal', needs_review: 'Needs staff review', no_clear_signals: 'No clear metadata signal', limited: 'Limited metadata' })[verdict] || 'Metadata checked';
+}
+
+function renderDocumentCheck(target, result) {
+  const card = document.createElement('article');
+  card.className = `document-check-result document-check-${result.verdict || 'limited'}`;
+  const title = document.createElement('strong');
+  title.textContent = `${result.documentName || result.fileName || 'Document'} · ${documentCheckLabel(result.verdict)}`;
+  const details = document.createElement('p');
+  const clues = Array.isArray(result.flags) && result.flags.length ? result.flags.join(' ') : 'No editing metadata clue was found in the fields checked.';
+  details.textContent = `${clues}${result.producer ? ` Software: ${result.producer}.` : ''}${result.created ? ` Created: ${result.created}.` : ''}${result.modified ? ` Modified: ${result.modified}.` : ''}`;
+  const note = document.createElement('small');
+  note.textContent = 'Screening clue only, not proof a file is authentic or fraudulent. Review the document and verify with the issuer when needed.';
+  card.append(title, details, note);
+  target.prepend(card);
+}
+
+async function loadDocumentCheckHistory(row, target) {
+  target.replaceChildren();
+  try {
+    const query = new URLSearchParams({ select: 'document_name,result,checked_at', application_id: `eq.${row.id}`, order: 'checked_at.desc', limit: '20' });
+    const response = await fetch(`${URL}/rest/v1/application_document_checks?${query}`, { headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
+    if (!response.ok) throw new Error('Could not load saved document checks. Apply the document-check migration in Supabase.');
+    const checks = await response.json();
+    for (const check of checks) renderDocumentCheck(target, { ...check.result, documentName: check.document_name, checkedAt: check.checked_at });
+    if (!checks.length) target.textContent = 'No metadata checks have been run for this application.';
+  } catch (error) { target.textContent = error.message; }
+}
+
+async function checkDocument(row, file, button, target) {
+  button.disabled = true;
+  const original = button.textContent;
+  button.textContent = 'Checking…';
+  try {
+    const response = await fetch('/api/document-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+      body: JSON.stringify({ applicationId: row.id, path: file.path })
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || 'Could not check this document.');
+    renderDocumentCheck(target, { ...result, documentName: file.name });
+  } catch (error) {
+    window.alert(error.message);
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
 function showDocumentPreview(file, result) {
   const title = document.querySelector('#document-preview-title');
   const content = document.querySelector('#document-preview-content');
@@ -437,6 +494,23 @@ function showDetails(row) {
   const source = document.createElement('p'); source.className = `details-source source-${applicationSource(row)}`;
   source.textContent = applicationSource(row) === 'unknown' ? 'Application source was not recorded for this older submission.' : `Application received through ${applicationSource(row) === 'qr' ? 'QR code' : 'website / direct link'}`;
   fields.prepend(source);
+  const checklist = document.createElement('section'); checklist.className = 'document-checklist';
+  const checklistHeading = document.createElement('h3'); checklistHeading.textContent = 'Required document checklist'; checklist.append(checklistHeading);
+  const checklistItems = document.createElement('ul'); checklistItems.className = 'required-document-list';
+  const uploadedTypes = new Set((Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).map(file => file?.document_type));
+  for (const type of REQUIRED_DOCUMENT_TYPES) {
+    const item = document.createElement('li');
+    const present = uploadedTypes.has(type);
+    item.className = present ? 'document-received' : 'document-missing';
+    item.textContent = `${present ? '✓' : '•'} ${type} — ${present ? 'uploaded' : 'missing'}`;
+    checklistItems.append(item);
+  }
+  const optionalWorkId = document.createElement('li'); optionalWorkId.textContent = `${uploadedTypes.has('Work ID') ? '✓ Work ID — uploaded' : 'Work ID — optional'}`;
+  checklistItems.append(optionalWorkId); checklist.append(checklistItems); fields.append(checklist);
+  const checksHeading = document.createElement('h3'); checksHeading.className = 'uploaded-heading'; checksHeading.textContent = 'Document metadata checks'; fields.append(checksHeading);
+  const checksNote = document.createElement('p'); checksNote.className = 'document-check-note'; checksNote.textContent = 'ExifTools screens metadata and signed Content Credentials. A flag is a reason to review, not proof of tampering; no flag does not prove the document is genuine.'; fields.append(checksNote);
+  const checksList = document.createElement('div'); checksList.className = 'document-check-history'; fields.append(checksList);
+  void loadDocumentCheckHistory(row, checksList);
   if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
     const heading = document.createElement('h3');
     heading.className = 'uploaded-heading';
@@ -492,6 +566,12 @@ function showDetails(row) {
         }
       });
       actions.append(preview, download);
+      if (['admin', 'desk1', 'desk2'].includes(staffRole)) {
+        const check = document.createElement('button');
+        check.type = 'button'; check.className = 'document-link-button document-check-button'; check.textContent = 'Check metadata';
+        check.addEventListener('click', () => checkDocument(row, file, check, checksList));
+        actions.append(check);
+      }
       meta.append(type, name);
       wrap.append(meta, actions);
       fields.append(wrap);
@@ -562,10 +642,14 @@ function configureWorkflow(row) {
   const entry = config[key];
   if (!eligible || !entry) return;
   document.querySelector('#workflow-title').textContent = entry[0];
-  document.querySelector('#workflow-help').textContent = entry[1];
+  const missing = missingRequiredDocuments(row);
+  document.querySelector('#workflow-help').textContent = staffRole === 'desk1' && missing.length
+    ? `Required files must be uploaded before transfer. Missing: ${missing.join(', ')}. Use “Request missing documents” to send a secure upload link.`
+    : entry[1];
   document.querySelector('label[for="workflow-notes"]').textContent = staffRole === 'desk3' ? 'Agreement draft / proposed terms' : 'Review notes';
   document.querySelector('#workflow-notes').placeholder = staffRole === 'desk3' ? 'Draft or paste the proposed loan agreement here, including the amount, repayment terms, and conditions.' : 'Record checks completed, document legibility, findings, or agreement details.';
   document.querySelector('#advance-workflow').textContent = entry[2];
+  document.querySelector('#advance-workflow').disabled = staffRole === 'desk1' && missing.length > 0;
   const choice = document.querySelector('#workflow-choice');
   const choiceLabel = document.querySelector('#workflow-choice-label');
   choice.hidden = !entry[3]; choiceLabel.hidden = !entry[3];

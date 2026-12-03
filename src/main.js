@@ -131,6 +131,12 @@ FORM.addEventListener('submit', async event => {
       const result = await response.json().catch(() => ({}));
       throw new Error(result.message || 'Application could not be submitted. Please try again.');
     }
+    const requiredDocumentTypes = ['Government ID', 'TRN', 'Recent photograph', 'Proof of address / JP letter', '3 months payslips', '2 months bank statements'];
+    const uploadedTypes = new Set(files.map(({ documentType }) => documentType));
+    const missingTypes = requiredDocumentTypes.filter(type => !uploadedTypes.has(type));
+    const documentMessage = document.querySelector('#success-document-message');
+    documentMessage.hidden = missingTypes.length === 0;
+    if (missingTypes.length) documentMessage.textContent = `Your application is submitted and marked incomplete until these required files are received: ${missingTypes.join(', ')}. Kemlan Financing will contact you about sending them later.`;
     FORM.hidden = true;
     document.querySelector('#success-panel').hidden = false;
   } catch (error) {
@@ -142,7 +148,7 @@ FORM.addEventListener('submit', async event => {
 });
 
 document.querySelector('#new-application').addEventListener('click', () => {
-  FORM.reset(); FORM.hidden = false; document.querySelector('#success-panel').hidden = true;
+  FORM.reset(); FORM.hidden = false; document.querySelector('#success-panel').hidden = true; document.querySelector('#success-document-message').hidden = true;
   UPLOAD_LIST.textContent = '';
   currentStep = 0; SEND.disabled = false; SEND.innerHTML = 'Submit application <span>→</span>'; updateStep();
 });
