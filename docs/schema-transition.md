@@ -32,12 +32,24 @@ documents one at a time without resubmitting the application; the files are
 added to the existing private document list. JPG/PDF are accepted, and bank
 statements must be PDF.
 
-For a new project, run `supabase/schema.sql` in the Supabase SQL Editor. For an
-existing live project that already has the current application and private
-storage tables, run the focused, additive
+For a new project, run `supabase/schema.sql`, then
+`supabase/desk-workflow.sql` in the Supabase SQL Editor. For an existing live
+project that already has this website's schema, apply only the additive desk
+workflow script; it keeps application records. For GitHub branching, the
+corresponding timestamped files are in
+`supabase/migrations/`. For an existing live project that already has the
+current application and private storage tables, run the focused, additive
 [`followup-document-uploads.sql`](../supabase/followup-document-uploads.sql)
 migration to enable later document uploads. It creates the link table and RPC
 functions without deleting or rewriting application rows or stored files.
+
+The desk workflow migration assigns new applications to Desk 1, then routes
+Desk 1 intake to Desk 2 review, Desk 2 findings to the Admin, approved Admin
+decisions back to Desk 2, and final review to Desk 3 for agreement drafting.
+The Admin role can view all applications and the staff activity log. Desk roles
+are restricted by row-level security to their assigned applications. Legacy
+`pending_approval` records remain readable as Processing; new workflow records
+use `processing`.
 
 ## Legacy-to-website mapping
 
@@ -47,7 +59,7 @@ functions without deleting or rewriting application rows or stored files.
 | Integer application `id` and `uuid` | The website uses UUID `id`. Generate a new UUID per imported row and keep a separate cross-reference during import. |
 | `reference_number` | Keep the old reference in the import cross-reference; the current dashboard displays the new UUID-derived reference. |
 | `submitted` | `new` |
-| `under_review` | `pending_approval` |
+| `under_review` | `processing` (legacy `pending_approval` also displays as Processing) |
 | `approved`, `rejected` | Same status |
 | `draft` | Keep out of the submitted-application queue. Import only if draft-resume behavior is being migrated too. |
 | `disbursed`, `closed` | The current dashboard has no equivalent state. Preserve these as legacy history; do not relabel them as approved. |

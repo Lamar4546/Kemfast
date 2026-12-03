@@ -152,8 +152,12 @@ create index if not exists loan_applications_source_created_at_idx
 
 create table if not exists public.admin_users (
   user_id uuid primary key references auth.users(id) on delete cascade,
+  role text not null default 'admin' check (role in ('admin','desk1','desk2','desk3')),
   added_at timestamptz not null default now()
 );
+alter table public.admin_users add column if not exists role text not null default 'admin';
+alter table public.admin_users drop constraint if exists admin_users_role_check;
+alter table public.admin_users add constraint admin_users_role_check check (role in ('admin','desk1','desk2','desk3'));
 
 alter table public.loan_applications enable row level security;
 alter table public.admin_users enable row level security;
@@ -161,7 +165,7 @@ alter table public.admin_users enable row level security;
 create or replace function public.is_kemlan_admin()
 returns boolean language sql stable security definer set search_path = ''
 as $$
-  select exists (select 1 from public.admin_users where user_id = (select auth.uid()));
+  select exists (select 1 from public.admin_users where user_id = (select auth.uid()) and role = 'admin');
 $$;
 revoke all on function public.is_kemlan_admin() from public;
 grant execute on function public.is_kemlan_admin() to authenticated;

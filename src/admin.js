@@ -14,6 +14,7 @@ const inviteStatus = document.querySelector('#invite-status');
 const inviteToggle = document.querySelector('#toggle-invite');
 let accessToken = null;
 let selectedApplication = null;
+let staffRole = null;
 let currentPage = 1;
 const PAGE_SIZE = 20;
 
@@ -27,6 +28,17 @@ function setSignedIn(signedIn) {
   dashboard.hidden = !signedIn;
   signout.hidden = !signedIn;
   document.body.classList.toggle('admin-signed-in', signedIn);
+  document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || staffRole !== 'admin'; });
+  const chip = document.querySelector('.staff-chip');
+  if (chip) { chip.querySelector('strong').textContent = staffRole === 'admin' ? 'Administrator' : `Desk ${String(staffRole || '').slice(-1)}`; chip.querySelector('small').textContent = 'Authorized access'; }
+  document.querySelector('.dashboard-title-role')?.remove();
+  document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => {
+    if (staffRole && staffRole !== 'admin') button.hidden = !['all'].includes(button.dataset.dashboardFilter);
+  });
+  const reviewProcessing = document.querySelector('#review-pending');
+  const viewNew = document.querySelector('#show-new');
+  if (reviewProcessing) reviewProcessing.hidden = !signedIn || staffRole === 'desk1';
+  if (viewNew) viewNew.hidden = !signedIn || (staffRole !== 'desk1' && staffRole !== 'admin');
 }
 function dateLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium' }).format(new Date(date)); }
 function dateTimeLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date)); }
@@ -43,21 +55,24 @@ async function loadApplications() {
   if (!response.ok) throw new Error(response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
   document.querySelector('#total-count').textContent = applications.length;
-  document.querySelector('#pending-count').textContent = applications.filter(row => row.status === 'pending_approval').length;
+  document.querySelector('#pending-count').textContent = applications.filter(row => ['processing','pending_approval'].includes(row.status)).length;
   document.querySelector('#approved-count').textContent = applications.filter(row => row.status === 'approved').length;
   const totalRequested = applications.reduce((sum, row) => sum + (Number(row.loan_amount) || 0), 0);
   document.querySelector('#requested-total').textContent = new Intl.NumberFormat('en-JM', { style: 'currency', currency: 'JMD', maximumFractionDigits: 0 }).format(totalRequested);
   const totals = {
     new: applications.filter(row => !row.status || row.status === 'new').length,
-    pending: applications.filter(row => row.status === 'pending_approval').length,
+    pending: applications.filter(row => ['processing','pending_approval'].includes(row.status)).length,
     approved: applications.filter(row => row.status === 'approved').length,
-    rejected: applications.filter(row => row.status === 'rejected').length
+    rejected: applications.filter(row => row.status === 'rejected').length,
+    fraud: applications.filter(row => row.status === 'fraud').length,
+    cancelled: applications.filter(row => row.status === 'cancelled').length
   };
   for (const [key, count] of Object.entries(totals)) {
     document.querySelector(`#breakdown-${key}-count`).textContent = count;
     document.querySelector(`#breakdown-${key}-bar`).style.width = `${applications.length ? (count / applications.length) * 100 : 0}%`;
   }
   document.querySelector('#qr-overview-count').textContent = applications.filter(row => applicationSource(row) === 'qr').length;
+  if (staffRole === 'admin') await loadActivity();
   const body = document.querySelector('#applications-body');
   body.replaceChildren();
   document.querySelector('#empty-state').hidden = applications.length > 0;
@@ -69,16 +84,17 @@ async function loadApplications() {
     tr.dataset.source = source;
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
-    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions"><select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="pending_approval" ${status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option></select><button type="button" class="delete-application" aria-label="Delete application for ${safe(row.first_name)} ${safe(row.last_name)}">Delete</button></td>`;
+    const actions = staffRole === 'admin' ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option></select><button type="button" class="delete-application" aria-label="Delete application for ${safe(row.first_name)} ${safe(row.last_name)}">Delete</button>` : `<span class="workflow-stage-label">${safe(stageLabel(row.workflow_stage))}</span>`;
+    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
     tr.addEventListener('click', event => { if (!event.target.closest('.row-actions')) showDetails(row); });
     tr.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target === tr) showDetails(row); });
     const statusSelect = tr.querySelector('.status-select');
-    statusSelect.addEventListener('click', event => event.stopPropagation());
-    statusSelect.addEventListener('change', event => updateApplicationStatus(row, event.target.value, event.target));
+    statusSelect?.addEventListener('click', event => event.stopPropagation());
+    statusSelect?.addEventListener('change', event => updateApplicationStatus(row, event.target.value, event.target));
     const deleteButton = tr.querySelector('.delete-application');
-    deleteButton.addEventListener('click', event => { event.stopPropagation(); deleteApplication(row, deleteButton); });
+    deleteButton?.addEventListener('click', event => { event.stopPropagation(); deleteApplication(row, deleteButton); });
     body.append(tr);
   }
   filterApplications();
@@ -94,7 +110,7 @@ function filterApplications() {
   const matching = [];
   for (const row of rows) {
     const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
-    const matchesStatus = status === 'all' || row.dataset.status === status;
+    const matchesStatus = status === 'all' || row.dataset.status === status || (status === 'processing' && row.dataset.status === 'pending_approval');
     const matchesSource = source === 'all' || row.dataset.source === source;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
     row.hidden = !(matchesQuery && matchesStatus && matchesSource && matchesDate);
@@ -131,16 +147,17 @@ function localDateKey(date) {
 }
 
 function statusLabel(status) {
-  return ({ new: 'New enquiry', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected' })[status] || 'New enquiry';
+  return ({ new: 'New enquiry', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled' })[status] || 'New enquiry';
 }
+function stageLabel(stage) { return ({ desk1_intake: 'Desk 1 · Intake', desk2_review: 'Desk 2 · Review', admin_review: 'Admin · Decision', desk2_final: 'Desk 2 · Final review', desk3_agreement: 'Desk 3 · Agreement', complete: 'Complete' })[stage] || 'Desk 1 · Intake'; }
 
 async function updateApplicationStatus(row, status, control) {
   control.disabled = true;
   try {
-    const response = await fetch(`${URL}/rest/v1/loan_applications?id=eq.${encodeURIComponent(row.id)}`, {
-      method: 'PATCH',
-      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
-      body: JSON.stringify({ status })
+    const response = await fetch(`${URL}/rest/v1/rpc/set_application_status`, {
+      method: 'POST',
+      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_application_id: row.id, p_status: status, p_notes: null })
     });
     if (!response.ok) throw new Error('Could not update this application. Apply the dashboard permissions in Supabase, then try again.');
     row.status = status;
@@ -150,6 +167,22 @@ async function updateApplicationStatus(row, status, control) {
     control.value = row.status || 'new';
   } finally {
     control.disabled = false;
+  }
+}
+
+async function loadActivity() {
+  const response = await fetch(`${URL}/rest/v1/application_activity?select=*&order=created_at.desc&limit=30`, { headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
+  if (!response.ok) throw new Error('Could not load staff activity. Apply supabase/desk-workflow.sql in Supabase, then refresh.');
+  const events = await response.json();
+  const list = document.querySelector('#activity-list');
+  list.replaceChildren();
+  if (!events.length) { list.textContent = 'No staff activity has been recorded yet.'; return; }
+  for (const item of events) {
+    const entry = document.createElement('article'); entry.className = 'activity-entry';
+    const action = document.createElement('strong'); action.textContent = item.action;
+    const meta = document.createElement('span'); meta.textContent = `${item.actor_email} · ${item.actor_role.toUpperCase()} · ${dateTimeLabel(item.created_at)}`;
+    const ref = document.createElement('small'); ref.textContent = `Application ${String(item.application_id).slice(0, 8).toUpperCase()}${item.notes ? ` · ${item.notes}` : ''}`;
+    entry.append(action, meta, ref); list.append(entry);
   }
 }
 
@@ -171,20 +204,23 @@ async function deleteApplication(row, button) {
   }
 }
 
-const FIELD_LABELS = { created_at: 'Submitted', status: 'Application status', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent' };
+const FIELD_LABELS = { created_at: 'Submitted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 intake notes', desk2_review_notes: 'Desk 2 findings / public source checks', desk2_recommendation: 'Desk 2 affordability recommendation', admin_review_notes: 'Admin decision notes', admin_decision: 'Admin decision', desk2_final_notes: 'Desk 2 final review', desk3_agreement_notes: 'Desk 3 agreement draft', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent' };
 const DETAIL_GROUPS = [
   ['Personal details', ['first_name', 'middle_name', 'last_name', 'date_of_birth', 'trn', 'id_type', 'phone', 'other_phone', 'email']],
   ['Home address', ['home_address', 'town', 'parish', 'residence', 'time_at_address']],
   ['Employment and income', ['employment_status', 'employment_duration', 'employer_name', 'employer_sector', 'job_title', 'branch_department', 'company_address', 'company_phone', 'supervisor_name', 'supervisor_phone', 'salary_deduction_allowed', 'pay_frequency', 'net_pay', 'next_pay_date', 'has_additional_income', 'has_off_payroll_loans']],
   ['Loan request', ['loan_amount', 'loan_term', 'loan_purpose', 'repayment_route', 'promo_code', 'loan_explanation']],
   ['References', ['family_ref_name', 'family_ref_phone', 'family_ref_relationship', 'family_ref_address', 'other_ref_name', 'other_ref_phone', 'other_ref_relationship', 'other_ref_address']],
-  ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent']]
+  ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent']],
+  ['Staff workflow and review notes', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes']]
 ];
 
 function fieldValue(row, key) {
   if (key === 'created_at') return dateTimeLabel(row[key]);
   if (key === 'application_source') return ({ qr: 'QR code', website: 'Website / direct', unknown: 'Not recorded' })[applicationSource(row)];
   if (key === 'status') return statusLabel(row[key] || 'new');
+  if (key === 'workflow_stage') return stageLabel(row[key]);
+  if (key === 'assigned_desk') return row[key] === 'admin' ? 'Administrator' : `Desk ${String(row[key] || 'desk1').slice(-1)}`;
   if ((key === 'net_pay' || key === 'loan_amount') && row[key] !== null && row[key] !== undefined) return `JMD $${Number(row[key]).toLocaleString('en-JM')}`;
   if (Array.isArray(row[key])) return row[key].join(', ') || 'None selected';
   if (typeof row[key] === 'boolean') return row[key] ? 'Yes' : 'No';
@@ -267,7 +303,8 @@ function showDetails(row) {
   const status = row.status || 'new';
   const badge = document.querySelector('#modal-status-badge');
   badge.textContent = statusLabel(status); badge.className = `status-badge status-${status}`;
-  document.querySelector('#detail-status').value = status;
+  document.querySelector('#detail-status').value = status === 'pending_approval' ? 'processing' : status;
+  configureWorkflow(row);
   document.querySelector('#contact-email').href = `mailto:${row.email || ''}`;
   document.querySelector('#contact-call').href = `tel:${row.phone || ''}`;
   document.querySelector('#contact-whatsapp').href = `https://wa.me/${String(row.phone || '').replace(/\D/g, '')}`;
@@ -379,6 +416,11 @@ function printApplication(row) {
     }
     section.append(grid); sheet.append(section);
   }
+  if (row.desk3_agreement_notes) {
+    const agreement = document.createElement('section'); agreement.className = 'print-section';
+    const h2 = document.createElement('h2'); h2.textContent = 'Desk 3 · Agreement draft';
+    const draft = document.createElement('p'); draft.textContent = row.desk3_agreement_notes; agreement.append(h2, draft); sheet.append(agreement);
+  }
   if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
     const uploads = document.createElement('section'); uploads.className = 'print-section';
     const h2 = document.createElement('h2'); h2.textContent = 'Uploaded documents'; uploads.append(h2);
@@ -394,14 +436,66 @@ function printApplication(row) {
   window.setTimeout(() => window.print(), 80);
 }
 
+function configureWorkflow(row) {
+  const card = document.querySelector('#workflow-card');
+  const stage = row.workflow_stage || 'desk1_intake';
+  const eligible = (staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && ['desk2_review','desk2_final'].includes(stage)) || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review');
+  card.hidden = !eligible;
+  const config = {
+    desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
+    desk2_review: ['Desk 2 · Applicant review', 'Record affordability analysis and public source checks. Include the source URLs and factual findings in your notes.', 'Send findings to Admin', 'recommendation'],
+    admin: ['Admin · Final decision', 'Review Desk 1 and Desk 2 work, then record your decision and any conditions. Approved files return to Desk 2 for final checks.', 'Send decision to Desk 2', 'decision'],
+    desk2_final: ['Desk 2 · Final review', 'Apply the administrator’s decision and record the final loan terms or outstanding requirements.', 'Transfer to Desk 3', null],
+    desk3: ['Desk 3 · Agreement preparation', 'Record the agreement draft reference, terms, and any preparation notes.', 'Mark agreement drafted', null]
+  };
+  const key = staffRole === 'desk2' ? stage : staffRole;
+  const entry = config[key];
+  if (!eligible || !entry) return;
+  document.querySelector('#workflow-title').textContent = entry[0];
+  document.querySelector('#workflow-help').textContent = entry[1];
+  document.querySelector('label[for="workflow-notes"]').textContent = staffRole === 'desk3' ? 'Agreement draft / proposed terms' : 'Review notes';
+  document.querySelector('#workflow-notes').placeholder = staffRole === 'desk3' ? 'Draft or paste the proposed loan agreement here, including the amount, repayment terms, and conditions.' : 'Record checks completed, document legibility, findings, or agreement details.';
+  document.querySelector('#advance-workflow').textContent = entry[2];
+  const choice = document.querySelector('#workflow-choice');
+  const choiceLabel = document.querySelector('#workflow-choice-label');
+  choice.hidden = !entry[3]; choiceLabel.hidden = !entry[3];
+  if (entry[3] === 'recommendation') {
+    choiceLabel.textContent = 'Affordability recommendation';
+    choice.innerHTML = '<option value="">Choose recommendation</option><option value="approve">Recommend approval</option><option value="review">Needs further review</option><option value="decline">Recommend decline</option>';
+  } else if (entry[3] === 'decision') {
+    choiceLabel.textContent = 'Administrative decision';
+    choice.innerHTML = '<option value="">Choose decision</option><option value="approve">Approve and return to Desk 2</option><option value="reject">Reject application</option><option value="fraud">Mark as fraud</option><option value="cancel">Cancel application</option>';
+  }
+  document.querySelector('#workflow-notes').value = row[({ desk1:'desk1_notes', desk2_review:'desk2_review_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3:'desk3_agreement_notes' })[key]] || '';
+}
+
+document.querySelector('#advance-workflow').addEventListener('click', async event => {
+  if (!selectedApplication) return;
+  const button = event.currentTarget;
+  const error = document.querySelector('#workflow-error'); error.hidden = true;
+  const notes = document.querySelector('#workflow-notes').value;
+  const selected = document.querySelector('#workflow-choice').value;
+  const stage = selectedApplication.workflow_stage || 'desk1_intake';
+  const body = { p_application_id: selectedApplication.id, p_notes: notes, p_recommendation: staffRole === 'desk2' && stage === 'desk2_review' ? selected : null, p_decision: staffRole === 'admin' ? selected : null };
+  button.disabled = true;
+  try {
+    const response = await fetch(`${URL}/rest/v1/rpc/advance_application`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || 'Could not transfer this application. Check that the desk workflow schema has been applied.');
+    await loadApplications();
+    detailsModal.close();
+  } catch (cause) { error.textContent = cause.message; error.hidden = false; }
+  finally { button.disabled = false; }
+});
+
 document.querySelector('#save-detail-status').addEventListener('click', async event => {
   if (!selectedApplication) return;
   const button = event.currentTarget;
   const value = document.querySelector('#detail-status').value;
   button.disabled = true;
   try {
-    const response = await fetch(`${URL}/rest/v1/loan_applications?id=eq.${encodeURIComponent(selectedApplication.id)}`, {
-      method: 'PATCH', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify({ status: value })
+    const response = await fetch(`${URL}/rest/v1/rpc/set_application_status`, {
+      method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_application_id: selectedApplication.id, p_status: value, p_notes: null })
     });
     if (!response.ok) throw new Error('Could not update this application. Run the latest Supabase schema from supabase/schema.sql and try again.');
     selectedApplication.status = value;
@@ -421,7 +515,13 @@ window.addEventListener('afterprint', () => document.body.classList.remove('prin
 
 async function signInWithToken(token) {
   accessToken = token;
-  try { await loadApplications(); setSignedIn(true); }
+  try {
+    const roleResponse = await fetch(`${URL}/rest/v1/admin_users?select=role&limit=1`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (!roleResponse.ok) throw new Error('Could not verify staff permissions. Apply supabase/desk-workflow.sql, then sign in again.');
+    const staff = await roleResponse.json(); staffRole = staff[0]?.role;
+    if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
+    await loadApplications(); setSignedIn(true);
+  }
   catch (error) { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); showError(error.message); }
 }
 
@@ -442,6 +542,13 @@ loginForm.addEventListener('submit', async event => {
 });
 
 signout.addEventListener('click', () => { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); });
+document.querySelector('#invite-role').addEventListener('change', event => {
+  const role = event.target.value;
+  const email = document.querySelector('#invite-email');
+  if (role === 'admin') { email.value = ''; email.readOnly = false; email.placeholder = 'manager@kemlanfinancing.com'; }
+  else { email.value = `${role}@kemlanfinancing.com`; email.readOnly = true; }
+});
+document.querySelector('#invite-role').dispatchEvent(new Event('change'));
 inviteToggle.addEventListener('click', () => {
   inviteCard.hidden = !inviteCard.hidden;
   inviteToggle.setAttribute('aria-expanded', String(!inviteCard.hidden));
@@ -454,17 +561,20 @@ inviteForm.addEventListener('submit', async event => {
   const button = inviteForm.querySelector('button');
   button.disabled = true;
   button.textContent = 'Sending invitation…';
-  const email = new FormData(inviteForm).get('email');
+  const formData = new FormData(inviteForm);
+  const email = formData.get('email');
+  const role = formData.get('role');
   try {
     const response = await fetch('/api/staff-invite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ email })
+      body: JSON.stringify({ email, role })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not send invitation. Please try again.');
     inviteStatus.textContent = `Invitation sent to ${email}. They will need to set a password from their email.`;
     inviteForm.reset();
+    document.querySelector('#invite-role').dispatchEvent(new Event('change'));
   } catch (error) {
     inviteStatus.textContent = error.message;
     inviteStatus.classList.add('error');
@@ -544,7 +654,7 @@ function applyQuickFilter(status) {
   filterApplications();
   document.querySelector('.applications-column').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-document.querySelector('#review-pending').addEventListener('click', () => applyQuickFilter('pending_approval'));
+document.querySelector('#review-pending').addEventListener('click', () => applyQuickFilter('processing'));
 document.querySelector('#show-new').addEventListener('click', () => applyQuickFilter('new'));
 function setActiveNavigation(active) {
   document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => {
@@ -553,7 +663,7 @@ function setActiveNavigation(active) {
 }
 document.querySelectorAll('.sidebar-nav [data-dashboard-filter]').forEach(button => button.addEventListener('click', () => {
   const value = button.dataset.dashboardFilter;
-  document.querySelector('#status-filter').value = ['new', 'pending_approval', 'approved', 'rejected'].includes(value) ? value : 'all';
+  document.querySelector('#status-filter').value = ['new', 'processing', 'approved', 'rejected', 'fraud', 'cancelled'].includes(value) ? value : 'all';
   document.querySelector('#source-filter').value = value === 'qr' ? 'qr' : 'all';
   currentPage = 1;
   filterApplications();

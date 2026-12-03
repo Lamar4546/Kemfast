@@ -20,6 +20,7 @@ export default async function handler(req, res) {
   const token = bearer.startsWith('Bearer ') ? bearer.slice(7) : '';
   if (!token) return json(res, 401, { error: 'Please sign in again.' });
 
+  const role = ['admin', 'desk1', 'desk2', 'desk3'].includes(req.body?.role) ? req.body.role : 'desk1';
   let email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return json(res, 400, { error: 'Enter a valid staff email address.' });
@@ -33,12 +34,13 @@ export default async function handler(req, res) {
     if (!userResponse.ok) return json(res, 401, { error: 'Your session has expired. Please sign in again.' });
     const currentUser = await userResponse.json();
 
-    const allowlistResponse = await fetch(`${base}/rest/v1/admin_users?select=user_id&user_id=eq.${encodeURIComponent(currentUser.id)}&limit=1`, {
+    const allowlistResponse = await fetch(`${base}/rest/v1/admin_users?select=user_id,role&user_id=eq.${encodeURIComponent(currentUser.id)}&limit=1`, {
       headers: { apikey: anonKey, Authorization: `Bearer ${token}` }
     });
     if (!allowlistResponse.ok) return json(res, 502, { error: 'Could not verify staff permissions.' });
     const allowlist = await allowlistResponse.json();
-    if (!allowlist.length) return json(res, 403, { error: 'Only an authorized administrator can invite staff.' });
+    if (!allowlist.length || allowlist[0].role !== 'admin') return json(res, 403, { error: 'Only an authorized administrator can invite staff.' });
+    if (role !== 'admin' && email !== `${role}@kemlanfinancing.com`) return json(res, 400, { error: `Desk account email must be ${role}@kemlanfinancing.com.` });
 
     const inviteResponse = await fetch(`${base}/auth/v1/invite`, {
       method: 'POST',
@@ -54,14 +56,14 @@ export default async function handler(req, res) {
     const invitedUserId = inviteData.id || inviteData.user?.id;
     if (!invitedUserId) return json(res, 502, { error: 'The invitation was sent, but Supabase did not return the account ID needed to grant dashboard access.' });
 
-    const grantResponse = await fetch(`${base}/rest/v1/admin_users`, {
+    const grantResponse = await fetch(`${base}/rest/v1/admin_users?on_conflict=user_id`, {
       method: 'POST',
       headers: {
         ...privilegedHeaders(serviceKey),
         'Content-Type': 'application/json',
-        Prefer: 'return=minimal'
+        Prefer: 'resolution=merge-duplicates,return=minimal'
       },
-      body: JSON.stringify({ user_id: invitedUserId })
+      body: JSON.stringify({ user_id: invitedUserId, role })
     });
     if (!grantResponse.ok) {
       return json(res, 502, { error: 'The invitation email was sent, but dashboard access could not be granted. Ask an administrator to finish adding this account.' });
