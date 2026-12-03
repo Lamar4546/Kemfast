@@ -64,6 +64,7 @@
             <button type="button" data-page="applications" data-status="rejected">× <span>Rejected</span></button>
             <button type="button" data-page="applications" data-status="fraud">⚑ <span>Fraud</span></button>
             <button type="button" data-page="applications" data-status="cancelled">⊘ <span>Cancelled</span></button>
+            <button type="button" data-page="applications" data-status="disbursed" data-admin-only hidden>✓ <span>Disbursed</span><b class="nav-notification" data-notification="disbursed" hidden></b></button>
             <button type="button" data-page="applications" data-source="qr">▦ <span>QR applications</span></button>
             <span class="nav-caption">DESKS</span>
             <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1</span><b class="nav-notification" data-notification="desk1" hidden></b></button>
@@ -114,6 +115,7 @@
                 <div class="overview-status"><div><span>Rejected</span><strong id="breakdown-rejected-count">—</strong></div><div class="overview-track"><span id="breakdown-rejected-bar"></span></div></div>
                 <div class="overview-status"><div><span>Fraud</span><strong id="breakdown-fraud-count">—</strong></div><div class="overview-track"><span id="breakdown-fraud-bar"></span></div></div>
                 <div class="overview-status"><div><span>Cancelled</span><strong id="breakdown-cancelled-count">—</strong></div><div class="overview-track"><span id="breakdown-cancelled-bar"></span></div></div>
+                <div class="overview-status"><div><span>Disbursed</span><strong id="breakdown-disbursed-count">—</strong></div><div class="overview-track"><span id="breakdown-disbursed-bar"></span></div></div>
               </section>
               <section class="overview-card qr-overview" data-admin-only hidden aria-labelledby="qr-overview-title">
                 <div><div class="eyebrow dark-eyebrow">SOURCE TRACKING</div><h2 id="qr-overview-title">QR applications</h2><p>Applicants who opened the form from your QR code.</p></div>

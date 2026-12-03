@@ -338,6 +338,8 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .document-check-needs_review{border-left-color:#d79a13}.document-check-possible_tampering{border-left-color:#c83e45}.document-check-no_clear_signals{border-left-color:#12816c}.document-check-limited{border-left-color:#758694}
 .document-check-button{background:#eaf4f5}
 @media(max-width:640px){.required-document-list{grid-template-columns:1fr}.document-checklist{padding:15px}}
+.workflow-card input[type=number]{width:100%;min-height:46px;margin-top:6px;border:1px solid var(--admin-line);border-radius:10px;background:#fff;color:var(--admin-ink);font:inherit;padding:11px 13px}
+.status-disbursed{background:#e2f5eb;color:#14754a}
 
 /* Keep the admin navigation usable when the list is taller than the viewport. */
 #dashboard.admin-workspace{min-height:100vh;min-height:100dvh}
