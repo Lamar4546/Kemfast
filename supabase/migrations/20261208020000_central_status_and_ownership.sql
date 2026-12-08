@@ -40,6 +40,15 @@ create table if not exists public.application_status_history (
   check (old_status is null or old_status in ('new','incomplete','pending_approval','processing','approved','rejected','fraud','cancelled','disbursed')),
   check (new_status in ('new','incomplete','pending_approval','processing','approved','rejected','fraud','cancelled','disbursed'))
 );
+-- Keep reruns safe if an earlier copy created the history table before the
+-- rejection-email delivery fields were added.
+alter table public.application_status_history
+  add column if not exists rejection_email_status text,
+  add column if not exists rejection_email_sent_at timestamptz,
+  add column if not exists rejection_email_error text;
+alter table public.application_status_history drop constraint if exists application_status_history_rejection_email_status_check;
+alter table public.application_status_history add constraint application_status_history_rejection_email_status_check
+  check (rejection_email_status is null or rejection_email_status in ('pending','sending','sent','failed'));
 create index if not exists application_status_history_application_idx
   on public.application_status_history (application_id, changed_at desc);
 alter table public.application_status_history enable row level security;
@@ -200,6 +209,7 @@ revoke update (status) on public.loan_applications from anon, authenticated;
 -- their status pages. Keep assigned_desk mirrored for older integrations.
 drop policy if exists "Assigned desk or admin can view applications" on public.loan_applications;
 drop policy if exists "Staff can view assigned and terminal applications" on public.loan_applications;
+drop policy if exists "Staff can view current desk and terminal applications" on public.loan_applications;
 create policy "Staff can view current desk and terminal applications" on public.loan_applications
   for select to authenticated using (
     (select public.kemlan_staff_role()) = 'admin'
