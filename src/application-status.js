@@ -12,6 +12,14 @@ export function applicationStatus(row) {
   return row.status === 'pending_approval' ? 'processing' : (APPLICATION_STATUSES.includes(row.status) ? row.status : 'new');
 }
 
+export function applicationWorkflowStage(row) {
+  if (!row || row.deleted_at) return 'complete';
+  const stage = row.workflow_stage || 'desk1_intake';
+  if (stage !== 'complete' || !ACTIVE_APPLICATION_STATUSES.has(applicationStatus(row))) return stage;
+  if (applicationStatus(row) === 'incomplete' || applicationStatus(row) === 'new') return 'desk1_intake';
+  return ({ desk2: 'desk2_review', admin: 'admin_review', desk3: 'desk3_agreement' })[row.current_desk || row.assigned_desk] || 'desk1_intake';
+}
+
 export function isActiveApplication(row) {
   return !row?.deleted_at && ACTIVE_APPLICATION_STATUSES.has(applicationStatus(row));
 }

@@ -1,4 +1,4 @@
-import { applicationStatus, CLOSED_APPLICATION_STATUSES, shouldShowOnMainDashboard, summarizeApplications, validateStatusTransition } from './application-status.js';
+import { applicationStatus, applicationWorkflowStage, CLOSED_APPLICATION_STATUSES, shouldShowOnMainDashboard, summarizeApplications, validateStatusTransition } from './application-status.js';
 
 const URL = import.meta.env?.VITE_SUPABASE_URL;
 const KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -327,12 +327,13 @@ async function loadApplications() {
     tr.dataset.deleted = String(Boolean(row.deleted_at));
     tr.dataset.source = source;
     tr.dataset.desk = row.current_desk || row.assigned_desk || 'desk1';
-    tr.dataset.workflowStage = row.workflow_stage || 'desk1_intake';
+    const workflowStage = applicationWorkflowStage(row);
+    tr.dataset.workflowStage = workflowStage;
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
-    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" disabled ${status === 'approved' ? 'selected' : ''}>Approved · use workflow</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" disabled ${status === 'disbursed' ? 'selected' : ''}>Disbursed · Desk 3</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<span class="workflow-stage-label">${row.deleted_at ? 'Archived record' : safe(stageLabel(row.workflow_stage))}</span>`;
-    const process = row.deleted_at ? 'Archived record' : stageLabel(row.workflow_stage);
-    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(row.workflow_stage, row.deleted_at)}">${safe(process)}</span></td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
+    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" disabled ${status === 'approved' ? 'selected' : ''}>Approved · use workflow</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" disabled ${status === 'disbursed' ? 'selected' : ''}>Disbursed · Desk 3</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<span class="workflow-stage-label">${row.deleted_at ? 'Archived record' : safe(stageLabel(workflowStage))}</span>`;
+    const process = row.deleted_at ? 'Archived record' : stageLabel(workflowStage);
+    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
     tr.addEventListener('click', event => { if (!event.target.closest('.row-actions')) showDetails(row); });
@@ -736,6 +737,11 @@ function showDocumentPreview(file, result) {
 }
 
 function showDetails(row) {
+  row = { ...row, workflow_stage: applicationWorkflowStage(row) };
+  if (applicationStatus(row) === 'incomplete' && !row.deleted_at) {
+    row.current_desk = 'desk1';
+    row.assigned_desk = 'desk1';
+  }
   selectedApplication = row;
   document.querySelector('#document-request-result').hidden = true;
   document.querySelector('#document-request-status').hidden = true;

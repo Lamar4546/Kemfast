@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { shouldShowOnMainDashboard, summarizeApplications, validateStatusTransition } from '../src/application-status.js';
+import { applicationWorkflowStage, shouldShowOnMainDashboard, summarizeApplications, validateStatusTransition } from '../src/application-status.js';
 
 test('dashboard includes only active statuses, independent of application source', () => {
   for (const status of ['new', 'incomplete', 'processing']) {
@@ -12,6 +12,12 @@ test('dashboard includes only active statuses, independent of application source
     assert.equal(shouldShowOnMainDashboard({ status, application_source: 'website' }), false, `${status} website entry`);
   }
   assert.equal(shouldShowOnMainDashboard({ status: 'incomplete', deleted_at: '2026-12-01' }), false);
+});
+
+test('active applications never display a completed workflow stage', () => {
+  assert.equal(applicationWorkflowStage({ status: 'incomplete', workflow_stage: 'complete' }), 'desk1_intake');
+  assert.equal(applicationWorkflowStage({ status: 'processing', workflow_stage: 'complete', current_desk: 'desk2' }), 'desk2_review');
+  assert.equal(applicationWorkflowStage({ status: 'rejected', workflow_stage: 'complete' }), 'complete');
 });
 
 test('shared summary counts statuses once and normalizes legacy processing rows', () => {
