@@ -76,23 +76,29 @@ UPLOAD_INPUTS.forEach(input => input.addEventListener('change', () => {
 
 async function uploadDocuments(files, applicationId) {
   const uploads = [];
+  const failed = [];
   for (const { file, documentType } of files) {
-    const signResponse = await fetch('/api/document-upload-url', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ applicationId, fileName: file.name, contentType: file.type, size: file.size, documentType })
-    });
-    const signed = await signResponse.json().catch(() => ({}));
-    if (!signResponse.ok) throw new Error(signed.error || 'Could not prepare a secure document upload.');
-    const uploadResponse = await fetch(signed.uploadUrl, {
-      method: 'PUT',
-      headers: { 'Content-Type': file.type, apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
-      body: file
-    });
-    if (!uploadResponse.ok) throw new Error(`Could not upload “${file.name}”. You can remove the file and submit without uploads.`);
-    uploads.push({ path: signed.path, name: signed.name, document_type: signed.documentType, content_type: signed.contentType, size: signed.size });
+    try {
+      if (!SUPABASE_ANON_KEY) throw new Error('Document storage is not configured.');
+      const signResponse = await fetch('/api/document-upload-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ applicationId, fileName: file.name, contentType: file.type, size: file.size, documentType })
+      });
+      const signed = await signResponse.json().catch(() => ({}));
+      if (!signResponse.ok) throw new Error(signed.error || 'Could not prepare a secure document upload.');
+      const uploadResponse = await fetch(signed.uploadUrl, {
+        method: 'PUT',
+        headers: { 'Content-Type': file.type, apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        body: file
+      });
+      if (!uploadResponse.ok) throw new Error('Secure storage did not accept this file.');
+      uploads.push({ path: signed.path, name: signed.name, document_type: signed.documentType, content_type: signed.contentType, size: signed.size });
+    } catch {
+      failed.push(file.name);
+    }
   }
-  return uploads;
+  return { uploads, failed };
 }
 
 FORM.addEventListener('submit', async event => {
@@ -101,11 +107,6 @@ FORM.addEventListener('submit', async event => {
   let files;
   try { files = selectedFiles(); }
   catch (error) { ERROR.textContent = error.message; ERROR.hidden = false; return; }
-  if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-    ERROR.textContent = 'The application service is not connected yet. Please call (876) 790-7674 for assistance.';
-    ERROR.hidden = false;
-    return;
-  }
   SEND.disabled = true;
   SEND.textContent = files.length ? 'Uploading & sending…' : 'Sending…';
   ERROR.hidden = true;
@@ -117,30 +118,50 @@ FORM.addEventListener('submit', async event => {
   values.application_source = APPLICATION_SOURCE;
   delete values.consent;
   values.marketing_consent = data.has('marketing_consent');
+  values.whatsapp_document_updates_consent = data.has('whatsapp_document_updates_consent');
   values.net_pay = Number(values.net_pay);
   values.loan_amount = Number(values.loan_amount);
   try {
     values.id = crypto.randomUUID();
-    values.uploaded_documents = await uploadDocuments(files, values.id);
-    const response = await fetch(`${SUPABASE_URL}/rest/v1/loan_applications`, {
+    const uploadResult = await uploadDocuments(files, values.id);
+    values.uploaded_documents = uploadResult.uploads;
+    const response = await fetch('/api/submit-application', {
       method: 'POST',
-      headers: { apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(values)
     });
-    if (!response.ok) {
-      const result = await response.json().catch(() => ({}));
-      throw new Error(result.message || 'Application could not be submitted. Please try again.');
-    }
+    const submission = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(submission.error || 'We could not connect to the application service. Check your internet connection and try again.');
     const requiredDocumentTypes = ['Government ID', 'TRN', 'Recent photograph', 'Proof of address / JP letter', '3 months payslips', '2 months bank statements'];
     const uploadedTypes = new Set(files.map(({ documentType }) => documentType));
     const missingTypes = requiredDocumentTypes.filter(type => !uploadedTypes.has(type));
     const documentMessage = document.querySelector('#success-document-message');
     documentMessage.hidden = missingTypes.length === 0;
-    if (missingTypes.length) documentMessage.textContent = `Your application is submitted and marked incomplete until these required files are received: ${missingTypes.join(', ')}. Kemlan Financing will contact you about sending them later.`;
+    if (missingTypes.length) {
+      let followupSent = false;
+      if (values.whatsapp_document_updates_consent && submission.whatsappConsentStored !== false) {
+        try {
+          const followupResponse = await fetch('/api/incomplete-application-whatsapp', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ applicationId: values.id })
+          });
+          const followup = await followupResponse.json().catch(() => ({}));
+          followupSent = followupResponse.ok && followup.sent === true;
+        } catch { /* Submission is complete; Desk 1 can follow up manually if messaging is unavailable. */ }
+      }
+      const followupText = followupSent
+        ? 'A WhatsApp message with a secure upload link has been sent.'
+        : values.whatsapp_document_updates_consent
+          ? 'Our team will follow up with a secure upload link.'
+          : 'Please contact Kemlan Financing to arrange a secure upload link.';
+      const uploadNote = uploadResult.failed.length ? ` Some selected files could not be uploaded (${uploadResult.failed.join(', ')}); you can send them later using a secure link.` : '';
+      documentMessage.textContent = `Your application is submitted and marked incomplete until these required files are received: ${missingTypes.join(', ')}. ${followupText}${uploadNote}`;
+    }
     FORM.hidden = true;
     document.querySelector('#success-panel').hidden = false;
   } catch (error) {
-    ERROR.textContent = error.message || 'Something went wrong. Please try again or call us.';
+    ERROR.textContent = error instanceof TypeError
+      ? 'We could not reach the application service. Your application has not been confirmed as submitted. Check your internet connection and try again, or call (876) 790-7674.'
+      : error.message || 'Something went wrong. Please try again or call (876) 790-7674.';
     ERROR.hidden = false;
     SEND.disabled = false;
     SEND.innerHTML = 'Submit application <span>→</span>';
