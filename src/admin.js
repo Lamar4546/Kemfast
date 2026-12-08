@@ -41,6 +41,8 @@ const deletedDetailOption = document.createElement('option');
 deletedDetailOption.value = 'deleted'; deletedDetailOption.textContent = 'Deleted · archived'; deletedDetailOption.disabled = true;
 document.querySelector('#detail-status').append(deletedDetailOption);
 const SHARED_STATUS_PAGES = new Set(['approved','rejected','fraud','cancelled','disbursed','deleted']);
+const CLOSED_APPLICATION_STATUSES = new Set(['rejected','fraud','cancelled','disbursed']);
+const MAIN_DASHBOARD_STATUSES = new Set(['new','incomplete','processing','pending_approval']);
 const CREDIT_ASSESSMENT_SECTIONS = [
   { title: '1. File receipt and pre-assessment', fields: [
     { key: 'documents_received', label: 'Documents received from Desk 1', type: 'checks', options: ['Desk 1 verification report','Loan application form','Required documents'] },
@@ -267,12 +269,13 @@ function applicationSource(row) {
 }
 
 function renderNavbarNotifications(rows) {
+  const activeRows = rows.filter(row => !row.deleted_at && !CLOSED_APPLICATION_STATUSES.has(row.status));
   const counts = {
-    desk1: rows.filter(row => (row.assigned_desk || 'desk1') === 'desk1' && (row.workflow_stage || 'desk1_intake') === 'desk1_intake').length,
-    desk2: rows.filter(row => row.assigned_desk === 'desk2').length,
-    desk3: rows.filter(row => row.assigned_desk === 'desk3').length,
-    adminReview: rows.filter(row => row.workflow_stage === 'admin_review').length,
-    incomplete: rows.filter(row => row.status === 'incomplete').length,
+    desk1: activeRows.filter(row => (row.assigned_desk || 'desk1') === 'desk1' && (row.workflow_stage || 'desk1_intake') === 'desk1_intake').length,
+    desk2: activeRows.filter(row => row.assigned_desk === 'desk2' && row.workflow_stage === 'desk2_review').length,
+    desk3: activeRows.filter(row => row.assigned_desk === 'desk3' && row.workflow_stage === 'desk3_agreement').length,
+    adminReview: activeRows.filter(row => row.workflow_stage === 'admin_review').length,
+    incomplete: activeRows.filter(row => row.status === 'incomplete').length,
     disbursed: rows.filter(row => row.status === 'disbursed').length
   };
   for (const badge of document.querySelectorAll('[data-notification]')) {
@@ -363,16 +366,17 @@ function filterApplications() {
   const matching = [];
   for (const row of rows) {
     const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
+    const isMainDashboardRow = activePage !== 'dashboard' || (!row.dataset.deleted && MAIN_DASHBOARD_STATUSES.has(row.dataset.status));
     const matchesStatus = status === 'deleted'
       ? row.dataset.deleted === 'true'
       : row.dataset.deleted !== 'true' && (status === 'all'
         ? staffRole === 'admin' || !SHARED_STATUS_PAGES.has(row.dataset.status)
         : row.dataset.status === status || (status === 'processing' && row.dataset.status === 'pending_approval'));
     const matchesSource = source === 'all' || row.dataset.source === source;
-    const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !['rejected','fraud','cancelled','disbursed'].includes(row.dataset.status));
+    const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status));
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !(matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
+    row.hidden = !(isMainDashboardRow && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -382,7 +386,9 @@ function filterApplications() {
   const visible = matching.length;
   const empty = document.querySelector('#empty-state');
   empty.hidden = visible > 0;
-  if (rows.length && visible === 0) empty.textContent = 'No applications match these filters.';
+  if (rows.length && visible === 0) empty.textContent = activePage === 'dashboard'
+    ? 'No active applications. Approved, rejected, fraud, cancelled, and disbursed files are available in their status pages.'
+    : 'No applications match these filters.';
   else empty.textContent = 'No applications yet. New submissions will appear here.';
   const first = visible ? start + 1 : 0;
   const last = Math.min(start + PAGE_SIZE, visible);
