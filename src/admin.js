@@ -341,7 +341,8 @@ async function loadApplications() {
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
     const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" disabled ${status === 'approved' ? 'selected' : ''}>Approved · use workflow</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" disabled ${status === 'disbursed' ? 'selected' : ''}>Disbursed · Desk 3</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<span class="workflow-stage-label">${row.deleted_at ? 'Archived record' : safe(stageLabel(row.workflow_stage))}</span>`;
-    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
+    const process = row.deleted_at ? 'Archived record' : stageLabel(row.workflow_stage);
+    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(row.workflow_stage, row.deleted_at)}">${safe(process)}</span></td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
     tr.addEventListener('click', event => { if (!event.target.closest('.row-actions')) showDetails(row); });
@@ -366,7 +367,8 @@ function filterApplications() {
   const matching = [];
   for (const row of rows) {
     const matchesQuery = !query || row.textContent.toLowerCase().includes(query);
-    const isMainDashboardRow = activePage !== 'dashboard' || (!row.dataset.deleted && MAIN_DASHBOARD_STATUSES.has(row.dataset.status));
+    const isActiveQueueView = activePage === 'dashboard' || (activePage === 'applications' && source === 'qr' && status === 'all');
+    const isActiveQueueRow = !row.dataset.deleted && MAIN_DASHBOARD_STATUSES.has(row.dataset.status);
     const matchesStatus = status === 'deleted'
       ? row.dataset.deleted === 'true'
       : row.dataset.deleted !== 'true' && (status === 'all'
@@ -376,7 +378,7 @@ function filterApplications() {
     const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status));
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !(isMainDashboardRow && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
+    row.hidden = !((!isActiveQueueView || isActiveQueueRow) && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -444,12 +446,14 @@ function setAdminPage(page, options = {}) {
 }
 
 function applicationViewTitle(options) {
-  if (options.source === 'qr') return 'QR applications';
+  if (options.source === 'qr') return options.status && options.status !== 'all' ? `${statusLabel(options.status)} · QR applications` : 'QR applications';
   if (options.stage === 'admin_review') return 'Desk 2 reports for Admin';
   return ({ incomplete: 'Incomplete applications', new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications', disbursed: 'Disbursed applications', deleted: 'Deleted applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
-  if (options.source === 'qr') return 'Applications submitted from the QR code landing page.';
+  if (options.source === 'qr') return options.status && options.status !== 'all'
+    ? `QR code applications with ${statusLabel(options.status).toLowerCase()} status.`
+    : 'Active applications from the QR code landing page. Completed files are organized on their status pages.';
   if (options.stage === 'admin_review') return 'Desk 2 credit risk and fraud assessments awaiting the administrator’s final decision.';
   return ({ incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator and moving through agreement preparation or awaiting disbursement.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.', disbursed: 'Loans Desk 3 has marked as disbursed.', deleted: 'Applications removed from active work and retained here for administrator audit.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
@@ -487,6 +491,10 @@ function statusLabel(status) {
   return ({ new: 'New enquiry', incomplete: 'Incomplete', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled', disbursed: 'Disbursed', deleted: 'Deleted' })[status] || 'New enquiry';
 }
 function stageLabel(stage) { return ({ desk1_intake: 'Desk 1 · Intake', desk2_review: 'Desk 2 · Review', admin_review: 'Admin · Decision', desk2_final: 'Desk 2 · Final review', desk3_agreement: 'Desk 3 · Agreement', complete: 'Complete' })[stage] || 'Desk 1 · Intake'; }
+function workflowStageClass(stage, deleted) {
+  if (deleted) return 'workflow-stage-archived';
+  return ({ desk1_intake: 'workflow-stage-desk1', desk2_review: 'workflow-stage-desk2', desk2_final: 'workflow-stage-desk2', admin_review: 'workflow-stage-admin', desk3_agreement: 'workflow-stage-desk3', complete: 'workflow-stage-complete' })[stage] || 'workflow-stage-desk1';
+}
 
 async function updateApplicationStatus(row, status, control) {
   control.disabled = true;
