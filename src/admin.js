@@ -944,6 +944,12 @@ function configureWorkflow(row) {
   const eligible = !row.deleted_at && ((staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && stage === 'desk2_review') || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review'));
   card.hidden = !eligible;
   document.querySelector('#admin-status-card').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
+  const routeCard = document.querySelector('#admin-route-card');
+  routeCard.hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
+  if (staffRole === 'admin' && !row.deleted_at) document.querySelector('#admin-route-desk').value = row.current_desk || row.assigned_desk || 'desk1';
+  const routeResult = document.querySelector('#admin-route-result');
+  routeResult.hidden = true;
+  routeResult.textContent = '';
   document.querySelector('.request-document-card').hidden = Boolean(row.deleted_at);
   document.querySelector('#delete-detail-application').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
   document.querySelector('#reject-application').hidden = !(staffRole === 'desk1' && stage === 'desk1_intake');
@@ -992,6 +998,33 @@ function configureWorkflow(row) {
   termLabel.hidden = !isAdminDecisionWithReport; termInput.hidden = !isAdminDecisionWithReport;
   termInput.value = row.desk2_assessment?.approved_term || row.desk2_assessment?.recommended_term || '';
 }
+
+document.querySelector('#admin-route-application').addEventListener('click', async event => {
+  if (!selectedApplication || staffRole !== 'admin') return;
+  const button = event.currentTarget;
+  const result = document.querySelector('#admin-route-result');
+  const desk = document.querySelector('#admin-route-desk').value;
+  button.disabled = true;
+  result.hidden = true;
+  try {
+    const response = await fetch(`${URL}/rest/v1/rpc/assign_application_owner`, {
+      method: 'POST',
+      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_application_id: selectedApplication.id, p_current_desk: desk, p_assigned_to: null })
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.message || 'Could not reassign this application. Apply the admin routing migration in Supabase, then try again.');
+    result.textContent = `Application sent to ${desk === 'admin' ? 'Admin' : `Desk ${desk.slice(-1)}`}. Its status was not changed.`;
+    result.hidden = false;
+    await loadApplications();
+    selectedApplication = applicationRows.find(row => row.id === selectedApplication.id) || selectedApplication;
+    showDetails(selectedApplication);
+  } catch (error) {
+    result.textContent = error.message;
+    result.hidden = false;
+    result.classList.add('error');
+  } finally { button.disabled = false; }
+});
 
 document.querySelector('#advance-workflow').addEventListener('click', async event => {
   if (!selectedApplication) return;
