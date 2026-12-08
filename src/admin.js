@@ -135,6 +135,12 @@ function missingRequiredDocuments(row) {
 function renderCreditAssessment(row) {
   const root = document.querySelector('#credit-assessment-fields');
   root.replaceChildren();
+  const intro = document.createElement('header'); intro.className = 'assessment-report-heading';
+  const eyebrow = document.createElement('span'); eyebrow.textContent = 'DESK 2 · UNDERWRITING';
+  const title = document.createElement('h2'); title.textContent = 'Credit risk & fraud assessment';
+  const description = document.createElement('p'); description.textContent = 'Record the evidence reviewed, affordability findings, risk indicators, and final recommendation. Unselected items will print as not recorded.';
+  const applicant = document.createElement('strong'); applicant.textContent = `${row.first_name || ''} ${row.last_name || ''} · JMD $${Number(row.loan_amount || 0).toLocaleString('en-JM')}`;
+  intro.append(eyebrow, title, description, applicant); root.append(intro);
   for (const sectionData of CREDIT_ASSESSMENT_SECTIONS) {
     const section = document.createElement('fieldset'); section.className = 'assessment-report-section';
     const legend = document.createElement('legend'); legend.textContent = sectionData.title; section.append(legend);
@@ -222,6 +228,40 @@ function formatCreditAssessment(report) {
     lines.push(`${extraLabels[key] || key.replaceAll('_',' ')}: ${Array.isArray(value) ? value.join(', ') || 'None selected' : value}`);
   }
   return lines.join('\n').trim();
+}
+
+function assessmentDisplayValue(field, value) {
+  if (Array.isArray(value)) return value.length ? value.join(', ') : 'None selected';
+  if (value === null || value === undefined || value === '') return 'Not recorded';
+  if (field.type === 'currency') return `JMD $${Number(value).toLocaleString('en-JM')}`;
+  return String(value);
+}
+
+function appendCreditAssessmentPrint(sheet, row, report, isDraft = false) {
+  const heading = document.createElement('section'); heading.className = 'print-section print-assessment';
+  const title = document.createElement('h2'); title.textContent = `Desk 2 · Credit risk and fraud assessment${isDraft ? ' · Draft' : ''}`; heading.append(title);
+  const summary = document.createElement('dl'); summary.className = 'print-assessment-summary';
+  for (const [label, value] of [
+    ['Applicant', `${row.first_name || ''} ${row.middle_name || ''} ${row.last_name || ''}`.replace(/\s+/g, ' ').trim()],
+    ['Application reference', String(row.id || '').slice(0, 8).toUpperCase()],
+    ['Date submitted', dateTimeLabel(row.created_at)],
+    ['Amount requested', `JMD $${Number(row.loan_amount || 0).toLocaleString('en-JM')}`]
+  ]) {
+    const item = document.createElement('div'); const term = document.createElement('dt'); term.textContent = label;
+    const detail = document.createElement('dd'); detail.textContent = value; item.append(term, detail); summary.append(item);
+  }
+  heading.append(summary); sheet.append(heading);
+  for (const sectionData of CREDIT_ASSESSMENT_SECTIONS) {
+    const section = document.createElement('section'); section.className = 'print-section print-assessment-section';
+    const sectionTitle = document.createElement('h2'); sectionTitle.textContent = sectionData.title; section.append(sectionTitle);
+    const grid = document.createElement('dl');
+    for (const field of sectionData.fields) {
+      const item = document.createElement('div'); const term = document.createElement('dt'); term.textContent = field.label;
+      const detail = document.createElement('dd'); detail.textContent = assessmentDisplayValue(field, report?.[field.key]);
+      item.append(term, detail); grid.append(item);
+    }
+    section.append(grid); sheet.append(section);
+  }
 }
 
 function showError(message) {
@@ -871,6 +911,14 @@ function showDetails(row) {
   }
   if (!detailsModal.open) detailsModal.showModal();
   document.querySelector('#print-application').onclick = () => printApplication(row);
+  const reportPrintButton = document.querySelector('#print-credit-assessment');
+  const reportFields = document.querySelector('#credit-assessment-fields');
+  const hasSavedAssessment = row.desk2_assessment && typeof row.desk2_assessment === 'object';
+  reportPrintButton.hidden = !hasSavedAssessment && !(staffRole === 'desk2' && row.workflow_stage === 'desk2_review');
+  reportPrintButton.onclick = () => {
+    const isDraft = staffRole === 'desk2' && !reportFields.hidden;
+    printCreditAssessment(row, isDraft ? collectCreditAssessment() : (row.desk2_assessment || {}), isDraft);
+  };
 }
 
 async function loadStatusHistory(applicationId, target) {
@@ -928,12 +976,30 @@ function printApplication(row) {
     const h2 = document.createElement('h2'); h2.textContent = 'Uploaded documents'; uploads.append(h2);
     const list = document.createElement('p'); list.textContent = row.uploaded_documents.map(file => [file.document_type, file.name].filter(Boolean).join(' — ')).join('; '); uploads.append(list); sheet.append(uploads);
   }
+  if (row.desk2_assessment && typeof row.desk2_assessment === 'object') appendCreditAssessmentPrint(sheet, row, row.desk2_assessment);
   const declaration = document.createElement('section'); declaration.className = 'print-declaration';
   const declarationHeading = document.createElement('h2'); declarationHeading.textContent = 'Applicant declaration';
   const declarationText = document.createElement('p'); declarationText.textContent = 'I confirm the information provided is accurate and agree to the Terms and Conditions and Privacy Policy.';
   const signature = document.createElement('div'); signature.className = 'signature-lines';
   signature.innerHTML = '<span>Applicant signature</span><span>Date</span>';
   declaration.append(declarationHeading, declarationText, signature); sheet.append(declaration);
+  document.body.classList.add('print-mode');
+  window.setTimeout(() => window.print(), 80);
+}
+
+function printCreditAssessment(row, report, isDraft = false) {
+  const sheet = document.querySelector('#print-sheet');
+  sheet.replaceChildren();
+  const header = document.createElement('header'); header.className = 'print-header';
+  const logo = document.createElement('img'); logo.src = '/kemlan-logo.png'; logo.alt = 'Kemlan Financing';
+  const brand = document.createElement('div');
+  const title = document.createElement('h1'); title.textContent = 'Credit risk & fraud report';
+  const ref = document.createElement('p'); ref.textContent = `Application ID: ${row.id}`;
+  brand.append(title, ref); header.append(logo, brand); sheet.append(header);
+  appendCreditAssessmentPrint(sheet, row, report, isDraft);
+  const footer = document.createElement('p'); footer.className = 'print-report-footer';
+  footer.textContent = `Confidential · Internal underwriting record · Printed ${new Date().toLocaleString('en-JM')}`;
+  sheet.append(footer);
   document.body.classList.add('print-mode');
   window.setTimeout(() => window.print(), 80);
 }
@@ -966,6 +1032,7 @@ function configureWorkflow(row) {
   const isAdminDecisionWithReport = staffRole === 'admin' && stage === 'admin_review' && Boolean(row.desk2_assessment);
   const reportFields = document.querySelector('#credit-assessment-fields');
   reportFields.hidden = !isReport;
+  document.querySelector('#print-credit-assessment').hidden = !row.desk2_assessment && !isReport;
   if (isReport) renderCreditAssessment(row);
   document.querySelector('#workflow-title').textContent = entry[0];
   const missing = missingRequiredDocuments(row);
