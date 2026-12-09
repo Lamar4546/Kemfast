@@ -325,6 +325,8 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .status-incomplete{background:#fff4db;color:#875b06}
 .nav-notification{display:inline-flex;flex:0 0 auto;align-items:center;justify-content:center;min-width:22px;height:22px;margin-left:auto;padding:0 6px;border-radius:999px;background:#12aaa1;color:#052b38;font-size:11px;font-weight:800;line-height:1}
 .sidebar-nav button.active .nav-notification{background:#c3fff2;color:#06425b}
+.dashboard-feedback{position:fixed;right:22px;bottom:22px;z-index:20000;width:min(520px,calc(100vw - 32px));padding:16px 18px;border:1px solid #efc6c1;border-left:5px solid #bc4438;border-radius:12px;background:#fff7f5;color:#772e29;box-shadow:0 12px 38px #152e3a2b;font-size:15px;font-weight:650;line-height:1.5}
+#dashboard-feedback[hidden]{display:none}
 .button-danger{min-height:44px;border:1px solid #f0d5d2;border-radius:10px;background:#fff2f1;color:#a33c35;font:700 14px inherit;cursor:pointer}
 .button-danger:hover{background:#fde3e0}
 .document-checklist{margin:18px 0;padding:18px;border:1px solid var(--admin-line);border-radius:14px;background:#f9fbfc}

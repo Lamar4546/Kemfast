@@ -24,6 +24,8 @@ let activePage = 'dashboard';
 let activeDesk = null;
 let activeStage = null;
 let notificationTimer = null;
+let dashboardRefreshInProgress = false;
+let feedbackTimer = null;
 let applicationRows = [];
 let activityRows = [];
 const PAGE_SIZE = 20;
@@ -265,6 +267,21 @@ function appendCreditAssessmentPrint(sheet, row, report, isDraft = false) {
 }
 
 function showError(message) {
+  if (dashboard && !dashboard.hidden) {
+    let feedback = document.querySelector('#dashboard-feedback');
+    if (!feedback) {
+      feedback = document.createElement('div');
+      feedback.id = 'dashboard-feedback';
+      feedback.className = 'dashboard-feedback';
+      feedback.setAttribute('role', 'alert');
+      document.body.append(feedback);
+    }
+    feedback.textContent = message;
+    feedback.hidden = false;
+    window.clearTimeout(feedbackTimer);
+    feedbackTimer = window.setTimeout(() => { feedback.hidden = true; }, 12000);
+    return;
+  }
   if (!errorBox) { console.error(message); return; }
   errorBox.textContent = message;
   errorBox.hidden = false;
@@ -296,7 +313,7 @@ function setSignedIn(signedIn) {
   const viewNew = document.querySelector('#show-new');
   if (reviewProcessing) reviewProcessing.hidden = !signedIn || staffRole === 'desk1';
   if (viewNew) viewNew.hidden = !signedIn || (staffRole !== 'desk1' && staffRole !== 'admin');
-  if (signedIn && !notificationTimer) notificationTimer = window.setInterval(refreshNavbarNotifications, 20000);
+  if (signedIn && !notificationTimer) notificationTimer = window.setInterval(refreshDashboardData, 15000);
   if (!signedIn && notificationTimer) { window.clearInterval(notificationTimer); notificationTimer = null; }
 }
 function dateLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium' }).format(new Date(date)); }
@@ -335,6 +352,16 @@ async function refreshNavbarNotifications() {
   } catch { /* Keep the last badge counts if a background refresh briefly fails. */ }
 }
 
+async function refreshDashboardData() {
+  if (!accessToken || document.visibilityState !== 'visible') return;
+  if (detailsModal.open) { await refreshNavbarNotifications(); return; }
+  if (dashboardRefreshInProgress) return;
+  dashboardRefreshInProgress = true;
+  try { await loadApplications(); }
+  catch (error) { console.warn('Dashboard background refresh failed:', error); }
+  finally { dashboardRefreshInProgress = false; }
+}
+
 async function loadApplications() {
   const response = await fetch(`${URL}/rest/v1/loan_applications?select=*&order=created_at.desc&limit=1000`, {
     headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
@@ -355,7 +382,14 @@ async function loadApplications() {
     document.querySelector(`#breakdown-${key}-bar`).style.width = `${summary.total ? (count / summary.total) * 100 : 0}%`;
   }
   document.querySelector('#qr-overview-count').textContent = summary.qrTotal;
-  if (staffRole === 'admin') await loadActivity();
+  if (staffRole === 'admin') {
+    try { await loadActivity(); }
+    catch (error) {
+      const activityList = document.querySelector('#activity-list');
+      if (activityList) activityList.textContent = error.message;
+      console.warn('Could not refresh staff activity:', error);
+    }
+  }
   const body = document.querySelector('#applications-body');
   body.replaceChildren();
   document.querySelector('#empty-state').hidden = applications.length > 0;
@@ -1018,7 +1052,11 @@ function configureWorkflow(row) {
   routeResult.textContent = '';
   document.querySelector('.request-document-card').hidden = Boolean(row.deleted_at);
   document.querySelector('#delete-detail-application').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
-  document.querySelector('#reject-application').hidden = !(staffRole === 'desk1' && stage === 'desk1_intake');
+  const rejectButton = document.querySelector('#reject-application');
+  const desk1Intake = staffRole === 'desk1' && stage === 'desk1_intake';
+  rejectButton.hidden = !desk1Intake;
+  rejectButton.disabled = desk1Intake && applicationStatus(row) !== 'processing';
+  rejectButton.textContent = rejectButton.disabled ? 'Reject application (Processing only)' : 'Reject application';
   const config = {
     desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
     desk2_review: ['Desk 2 · Credit risk and fraud report', 'Review Desk 1’s notes, double-check all required documents, and complete the attached underwriting report. Your findings and recommendation go directly to Admin.', 'Submit report to Admin', 'report'],
@@ -1187,6 +1225,9 @@ document.querySelector('#delete-detail-application').addEventListener('click', a
 });
 
 window.addEventListener('afterprint', () => document.body.classList.remove('print-mode'));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void refreshDashboardData();
+});
 
 async function signInWithToken(token) {
   accessToken = token;
