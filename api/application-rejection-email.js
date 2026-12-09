@@ -68,16 +68,16 @@ export default async function handler(req, res) {
     }
 
     const reference = escapeHtml(application.id.slice(0, 8).toUpperCase());
-    const text = `Your Kemlan Financing loan application (${reference}) has been rejected.`;
+    const text = `Thank you for applying to KemLan Financing Limited.\n\nAfter reviewing your application under our credit scoring and risk assessment criteria, we regret to advise that it has not been approved at this time. Our review considers your income, financial obligations, document verification, and overall risk profile.\n\nThis decision is final for this application. You may reapply in the future if your financial circumstances or supporting documents materially change.\n\nKind regards,\nKemLan Financing Limited\n\nApplication reference: ${reference}`;
     const emailResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `loan-rejection/${history.id}` },
       body: JSON.stringify({
         from,
         to: [application.email],
-        subject: 'Kemlan Financing application decision',
+        subject: 'Update on your KemLan Financing application',
         text,
-        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#173747"><p>Your Kemlan Financing loan application (<strong>${reference}</strong>) has been rejected.</p></div>`
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#173747"><p>Thank you for applying to KemLan Financing Limited.</p><p>After reviewing your application under our credit scoring and risk assessment criteria, we regret to advise that it has not been approved at this time. Our review considers your income, financial obligations, document verification, and overall risk profile.</p><p>This decision is final for this application. You may reapply in the future if your financial circumstances or supporting documents materially change.</p><p>Kind regards,<br/>KemLan Financing Limited</p><p>Application reference: <strong>${reference}</strong></p></div>`
       })
     });
     const emailResult = await emailResponse.json().catch(() => ({}));
