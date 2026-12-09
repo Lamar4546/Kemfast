@@ -710,7 +710,8 @@ function documentCheckLabel(verdict) {
   return ({ possible_tampering: 'Possible tampering signal', needs_review: 'Needs staff review', no_clear_signals: 'No clear metadata signal', limited: 'Limited metadata' })[verdict] || 'Metadata checked';
 }
 
-function renderDocumentCheck(target, result) {
+function renderDocumentCheck(target, result, newest = false) {
+  target.hidden = false;
   const card = document.createElement('article');
   card.className = `document-check-result document-check-${result.verdict || 'limited'}`;
   const title = document.createElement('strong');
@@ -719,24 +720,35 @@ function renderDocumentCheck(target, result) {
   const clues = Array.isArray(result.flags) && result.flags.length ? result.flags.join(' ') : 'No editing metadata clue was found in the fields checked.';
   details.textContent = `${clues}${result.producer ? ` Software: ${result.producer}.` : ''}${result.created ? ` Created: ${result.created}.` : ''}${result.modified ? ` Modified: ${result.modified}.` : ''}`;
   const note = document.createElement('small');
-  note.textContent = 'Screening clue only, not proof a file is authentic or fraudulent. Review the document and verify with the issuer when needed.';
+  note.textContent = `${result.checkedAt ? `${dateTimeLabel(result.checkedAt)} · ` : ''}Screening clue only, not proof a file is authentic or fraudulent. Review the document and verify with the issuer when needed.`;
   card.append(title, details, note);
-  target.prepend(card);
+  if (newest) target.prepend(card);
+  else target.append(card);
 }
 
-async function loadDocumentCheckHistory(row, target) {
-  target.replaceChildren();
+async function loadDocumentCheckHistory(row, targets) {
   try {
-    const query = new URLSearchParams({ select: 'document_name,result,checked_at', application_id: `eq.${row.id}`, order: 'checked_at.desc', limit: '20' });
+    const query = new URLSearchParams({ select: 'document_path,document_name,result,checked_at', application_id: `eq.${row.id}`, order: 'checked_at.desc', limit: '50' });
     const response = await fetch(`${URL}/rest/v1/application_document_checks?${query}`, { headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
     if (!response.ok) throw new Error('Could not load saved document checks. Apply the document-check migration in Supabase.');
     const checks = await response.json();
-    for (const check of checks) renderDocumentCheck(target, { ...check.result, documentName: check.document_name, checkedAt: check.checked_at });
-    if (!checks.length) target.textContent = 'No metadata checks have been run for this application.';
-  } catch (error) { target.textContent = error.message; }
+    for (const check of checks) {
+      const target = targets.get(check.document_path);
+      if (target) renderDocumentCheck(target, { ...check.result, documentName: check.document_name, checkedAt: check.checked_at });
+    }
+  } catch (error) {
+    for (const target of targets.values()) {
+      if (target.childElementCount) continue;
+      const message = document.createElement('p'); message.className = 'document-check-inline-message'; message.textContent = error.message; target.append(message);
+    }
+  }
 }
 
 async function checkDocument(row, file, button, target) {
+  target.replaceChildren();
+  target.hidden = false;
+  target.setAttribute('role', 'status');
+  target.textContent = 'Checking document metadata…';
   button.disabled = true;
   const original = button.textContent;
   button.textContent = 'Checking…';
@@ -747,9 +759,11 @@ async function checkDocument(row, file, button, target) {
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not check this document.');
-    renderDocumentCheck(target, { ...result, documentName: file.name });
+    target.replaceChildren();
+    renderDocumentCheck(target, { ...result, documentName: file.name }, true);
   } catch (error) {
-    window.alert(error.message);
+    target.replaceChildren();
+    const message = document.createElement('p'); message.className = 'document-check-inline-message'; message.textContent = error.message; target.append(message);
   } finally {
     button.disabled = false;
     button.textContent = original;
@@ -873,10 +887,7 @@ function showDetails(row) {
   }
   const optionalWorkId = document.createElement('li'); optionalWorkId.textContent = `${uploadedTypes.has('Work ID') ? '✓ Work ID — uploaded' : 'Work ID — optional'}`;
   checklistItems.append(optionalWorkId); checklist.append(checklistItems); fields.append(checklist);
-  const checksHeading = document.createElement('h3'); checksHeading.className = 'uploaded-heading'; checksHeading.textContent = 'Document metadata checks'; fields.append(checksHeading);
-  const checksNote = document.createElement('p'); checksNote.className = 'document-check-note'; checksNote.textContent = 'ExifTools screens metadata and signed Content Credentials. A flag is a reason to review, not proof of tampering; no flag does not prove the document is genuine.'; fields.append(checksNote);
-  const checksList = document.createElement('div'); checksList.className = 'document-check-history'; fields.append(checksList);
-  void loadDocumentCheckHistory(row, checksList);
+  const documentCheckTargets = new Map();
   if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
     const heading = document.createElement('h3');
     heading.className = 'uploaded-heading';
@@ -894,6 +905,10 @@ function showDetails(row) {
       name.textContent = file.name || 'Uploaded document';
       const actions = document.createElement('div');
       actions.className = 'uploaded-file-actions';
+      const checkResults = document.createElement('div');
+      checkResults.className = 'document-check-inline';
+      checkResults.hidden = true;
+      checkResults.setAttribute('aria-live', 'polite');
       const preview = document.createElement('button');
       preview.type = 'button';
       preview.className = 'document-link-button';
@@ -935,13 +950,15 @@ function showDetails(row) {
       if (['admin', 'desk1', 'desk2'].includes(staffRole)) {
         const check = document.createElement('button');
         check.type = 'button'; check.className = 'document-link-button document-check-button'; check.textContent = 'Check metadata';
-        check.addEventListener('click', () => checkDocument(row, file, check, checksList));
+        check.addEventListener('click', () => checkDocument(row, file, check, checkResults));
         actions.append(check);
       }
+      if (file.path) documentCheckTargets.set(file.path, checkResults);
       meta.append(type, name);
-      wrap.append(meta, actions);
+      wrap.append(meta, actions, checkResults);
       fields.append(wrap);
     }
+    void loadDocumentCheckHistory(row, documentCheckTargets);
   }
   if (!detailsModal.open) detailsModal.showModal();
   document.querySelector('#print-application').onclick = () => printApplication(row);
