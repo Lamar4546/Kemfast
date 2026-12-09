@@ -39,7 +39,8 @@ test('shared summary counts statuses once and normalizes legacy processing rows'
 
 test('transition matrix accepts only specified forward moves', () => {
   const allowed = [
-    ['new', 'incomplete'], ['new', 'processing'], ['incomplete', 'processing'],
+    ['new', 'incomplete'], ['new', 'processing'], ['new', 'rejected'],
+    ['incomplete', 'processing'], ['incomplete', 'rejected'],
     ['processing', 'approved'], ['processing', 'rejected'], ['processing', 'fraud'],
     ['processing', 'cancelled'], ['approved', 'disbursed'], ['approved', 'cancelled']
   ];
@@ -47,8 +48,12 @@ test('transition matrix accepts only specified forward moves', () => {
     const role = to === 'approved' || ['fraud', 'cancelled'].includes(to) ? 'admin' : to === 'rejected' ? 'desk1' : to === 'disbursed' ? 'desk3' : 'admin';
     assert.equal(validateStatusTransition(from, to, { role, note: 'Reviewed and recorded.' }).ok, true, `${from} -> ${to}`);
   }
-  for (const [from, to] of [['new', 'approved'], ['incomplete', 'rejected'], ['rejected', 'processing'], ['disbursed', 'cancelled']]) {
+  for (const [from, to] of [['new', 'approved'], ['rejected', 'processing'], ['disbursed', 'cancelled']]) {
     assert.equal(validateStatusTransition(from, to, { role: 'desk1', note: 'Reason supplied.' }).ok, false, `${from} -> ${to}`);
+  }
+  for (const from of ['new', 'incomplete', 'processing']) {
+    assert.equal(validateStatusTransition(from, 'rejected', { role: 'desk1', note: 'Reason supplied.' }).ok, true, `Desk 1 can reject ${from}`);
+    assert.equal(validateStatusTransition(from, 'rejected', { role: 'admin', note: 'Reason supplied.' }).ok, true, `Admin can reject ${from}`);
   }
 });
 

@@ -1055,8 +1055,8 @@ function configureWorkflow(row) {
   const rejectButton = document.querySelector('#reject-application');
   const desk1Intake = staffRole === 'desk1' && stage === 'desk1_intake';
   rejectButton.hidden = !desk1Intake;
-  rejectButton.disabled = desk1Intake && applicationStatus(row) !== 'processing';
-  rejectButton.textContent = rejectButton.disabled ? 'Reject application (Processing only)' : 'Reject application';
+  rejectButton.disabled = false;
+  rejectButton.textContent = 'Reject application';
   const config = {
     desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
     desk2_review: ['Desk 2 · Credit risk and fraud report', 'Review Desk 1’s notes, double-check all required documents, and complete the attached underwriting report. Your findings and recommendation go directly to Admin.', 'Submit report to Admin', 'report'],

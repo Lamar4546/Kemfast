@@ -53,8 +53,8 @@ export function summarizeApplications(rows) {
 }
 
 const NORMAL_TRANSITIONS = Object.freeze({
-  new: new Set(['incomplete', 'processing']),
-  incomplete: new Set(['processing']),
+  new: new Set(['incomplete', 'processing', 'rejected']),
+  incomplete: new Set(['processing', 'rejected']),
   processing: new Set(['approved', 'rejected', 'fraud', 'cancelled']),
   approved: new Set(['disbursed', 'cancelled'])
 });
