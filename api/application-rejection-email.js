@@ -56,18 +56,17 @@ export default async function handler(req, res) {
     if (!claimResponse.ok) return json(res, 502, { error: 'Could not claim the rejection email for delivery.' });
     if (!(await claimResponse.json()).length) return json(res, 409, { error: 'The rejection email is already being sent.' });
 
-    const name = escapeHtml(application.first_name || 'Applicant');
     const reference = escapeHtml(application.id.slice(0, 8).toUpperCase());
-    const text = `Dear ${application.first_name || 'Applicant'},\n\nWe regret to inform you that your Kemlan Financing loan application (${reference}) has been declined.\n\nIf you have questions about this decision, please contact Kemlan Financing directly.\n\nRegards,\nKemlan Financing`;
+    const text = `Your Kemlan Financing loan application (${reference}) has been rejected.`;
     const emailResponse = await fetch('https://api.resend.com/emails', {
       method: 'POST',
       headers: { Authorization: `Bearer ${resendKey}`, 'Content-Type': 'application/json', 'Idempotency-Key': `loan-rejection/${history.id}` },
       body: JSON.stringify({
         from,
         to: [application.email],
-        subject: 'Update on your Kemlan Financing application',
+        subject: 'Kemlan Financing application decision',
         text,
-        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#173747"><p>Dear ${name},</p><p>We regret to inform you that your Kemlan Financing loan application (<strong>${reference}</strong>) has been declined.</p><p>If you have questions about this decision, please contact Kemlan Financing directly.</p><p>Regards,<br/>Kemlan Financing</p></div>`
+        html: `<div style="font-family:Arial,sans-serif;line-height:1.6;color:#173747"><p>Your Kemlan Financing loan application (<strong>${reference}</strong>) has been rejected.</p></div>`
       })
     });
     const emailResult = await emailResponse.json().catch(() => ({}));
