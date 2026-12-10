@@ -50,3 +50,5 @@ Rejected application emails are sent by the server endpoint `api/application-rej
 
 
 For the Admin controls, cross-desk workflow actions, and staff document uploads, apply `supabase/migrations/20261211010000_admin_overrides_and_staff_document_uploads.sql` after the Completed status migration. It preserves application and upload records. Admin can set any application status and operate the current Desk 1, Desk 2, or Desk 3 workflow from `/admin.html`. Any authorized desk login may upload a document for an application; the application must exist and not be deleted.
+
+Apply `supabase/migrations/20261211020000_allow_incomplete_desk1_handoffs.sql` after the Admin controls migration. It removes the older database trigger that blocked Desk 1 transfers to Desk 2 when required documents were missing. Applications with missing uploads remain Incomplete, and staff can still request or add the missing files later.
