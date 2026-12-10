@@ -36,11 +36,6 @@ const REQUIRED_DOCUMENT_TYPES = ['Government ID', 'TRN', 'Recent photograph', 'P
 const disbursedFilterOption = document.createElement('option');
 disbursedFilterOption.value = 'disbursed'; disbursedFilterOption.textContent = 'Disbursed';
 document.querySelector('#status-filter').append(disbursedFilterOption);
-const detailDisbursedOption = document.createElement('option');
-detailDisbursedOption.value = 'disbursed'; detailDisbursedOption.textContent = 'Disbursed · Desk 3'; detailDisbursedOption.disabled = true;
-document.querySelector('#detail-status').append(detailDisbursedOption);
-const detailApprovedOption = document.querySelector('#detail-status option[value="approved"]');
-detailApprovedOption.disabled = true; detailApprovedOption.textContent = 'Approved · use Admin decision';
 const deletedFilterOption = document.createElement('option');
 deletedFilterOption.value = 'deleted'; deletedFilterOption.textContent = 'Deleted';
 document.querySelector('#status-filter').append(deletedFilterOption);
@@ -857,10 +852,6 @@ function showDocumentPreview(file, result) {
 
 function showDetails(row) {
   row = { ...row, workflow_stage: applicationWorkflowStage(row) };
-  if (applicationStatus(row) === 'incomplete' && !row.deleted_at) {
-    row.current_desk = 'desk1';
-    row.assigned_desk = 'desk1';
-  }
   selectedApplication = row;
   document.querySelector('#document-request-result').hidden = true;
   document.querySelector('#document-request-status').hidden = true;
@@ -918,6 +909,43 @@ function showDetails(row) {
   }
   const optionalWorkId = document.createElement('li'); optionalWorkId.textContent = `${uploadedTypes.has('Work ID') ? '✓ Work ID — uploaded' : 'Work ID — optional'}`;
   checklistItems.append(optionalWorkId); checklist.append(checklistItems); fields.append(checklist);
+  if (!row.deleted_at) {
+    const uploadCard = document.createElement('section'); uploadCard.className = 'staff-document-upload';
+    const uploadHeading = document.createElement('h3'); uploadHeading.textContent = 'Add an applicant document';
+    const uploadHelp = document.createElement('p'); uploadHelp.textContent = 'Any authorized desk member can add a missing file. Bank statements must be PDF; other documents can be PDF or JPG.';
+    const uploadControls = document.createElement('div'); uploadControls.className = 'staff-document-upload-controls';
+    const typeSelect = document.createElement('select'); typeSelect.setAttribute('aria-label', 'Document type');
+    for (const type of [...REQUIRED_DOCUMENT_TYPES, 'Work ID']) typeSelect.add(new Option(type, type));
+    const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = '.pdf,.jpg,.jpeg,application/pdf,image/jpeg'; fileInput.setAttribute('aria-label', 'Choose PDF or JPG document');
+    const uploadButton = document.createElement('button'); uploadButton.type = 'button'; uploadButton.className = 'button button-primary'; uploadButton.textContent = 'Upload document';
+    const uploadStatus = document.createElement('p'); uploadStatus.className = 'staff-document-upload-status'; uploadStatus.setAttribute('role', 'status'); uploadStatus.hidden = true;
+    uploadButton.addEventListener('click', async () => {
+      const file = fileInput.files?.[0];
+      if (!file) { uploadStatus.textContent = 'Choose a file to upload.'; uploadStatus.hidden = false; return; }
+      const type = typeSelect.value; const extension = file.name.split('.').pop().toLowerCase();
+      const validPdf = extension === 'pdf' && file.type === 'application/pdf';
+      const validJpg = ['jpg','jpeg'].includes(extension) && file.type === 'image/jpeg';
+      if (type === '2 months bank statements' ? !validPdf : !(validPdf || validJpg)) { uploadStatus.textContent = type === '2 months bank statements' ? 'Bank statements must be PDF files.' : 'Choose a PDF or JPG file.'; uploadStatus.hidden = false; return; }
+      if (file.size > 8 * 1024 * 1024) { uploadStatus.textContent = 'Each file must be 8 MB or smaller.'; uploadStatus.hidden = false; return; }
+      uploadButton.disabled = true; uploadStatus.textContent = 'Uploading securely…'; uploadStatus.hidden = false;
+      try {
+        const signedResponse = await fetch('/api/staff-document-upload-url', { method:'POST', headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${accessToken}` }, body:JSON.stringify({ applicationId:row.id, fileName:file.name, contentType:file.type, size:file.size, documentType:type }) });
+        const signed = await signedResponse.json().catch(() => ({}));
+        if (!signedResponse.ok) throw new Error(signed.error || 'Could not prepare the secure upload.');
+        const uploaded = await fetch(signed.uploadUrl, { method:'PUT', headers:{ 'Content-Type':file.type, apikey:KEY, Authorization:`Bearer ${KEY}` }, body:file });
+        if (!uploaded.ok) throw new Error('Secure storage did not accept this file.');
+        const record = { path:signed.path, name:signed.name, document_type:signed.documentType, content_type:signed.contentType, size:signed.size };
+        const saveResponse = await fetch(`${URL}/rest/v1/rpc/append_application_document`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify({ p_application_id:row.id, p_document:record }) });
+        const saved = await saveResponse.json().catch(() => ({}));
+        if (!saveResponse.ok) throw new Error(saved.message || 'The file uploaded but could not be attached to the application. Apply the staff document upload migration, then retry.');
+        await loadApplications();
+        selectedApplication = applicationRows.find(item => item.id === row.id) || { ...row, uploaded_documents:[...(row.uploaded_documents || []), record] };
+        showDetails(selectedApplication);
+      } catch (error) { uploadStatus.textContent = error.message; uploadStatus.hidden = false; }
+      finally { uploadButton.disabled = false; }
+    });
+    uploadControls.append(typeSelect, fileInput, uploadButton); uploadCard.append(uploadHeading, uploadHelp, uploadControls, uploadStatus); fields.append(uploadCard);
+  }
   const documentCheckTargets = new Map();
   if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
     const heading = document.createElement('h3');
@@ -996,9 +1024,9 @@ function showDetails(row) {
   const reportPrintButton = document.querySelector('#print-credit-assessment');
   const reportFields = document.querySelector('#credit-assessment-fields');
   const hasSavedAssessment = row.desk2_assessment && typeof row.desk2_assessment === 'object';
-  reportPrintButton.hidden = !hasSavedAssessment && !(staffRole === 'desk2' && row.workflow_stage === 'desk2_review');
+  reportPrintButton.hidden = !hasSavedAssessment && !(['desk2','admin'].includes(staffRole) && row.workflow_stage === 'desk2_review');
   reportPrintButton.onclick = () => {
-    const isDraft = staffRole === 'desk2' && !reportFields.hidden;
+    const isDraft = ['desk2','admin'].includes(staffRole) && !reportFields.hidden;
     printCreditAssessment(row, isDraft ? collectCreditAssessment() : (row.desk2_assessment || {}), isDraft);
   };
 }
@@ -1116,7 +1144,7 @@ function configureWorkflow(row) {
   const unassigned = !row.assigned_to;
   const ownsApplication = row.assigned_to === currentUserId;
   const availableForDesk = isDeskWorker && roleStageMatch && (!row.assigned_to || ownsApplication);
-  const eligible = !row.deleted_at && ((staffRole === 'admin' && roleStageMatch) || availableForDesk);
+  const eligible = !row.deleted_at && (staffRole === 'admin' ? ['desk1_intake','desk2_review','admin_review','desk3_agreement'].includes(stage) : availableForDesk);
   card.hidden = !eligible;
   let claimButton = document.querySelector('#claim-application');
   if (!claimButton) {
@@ -1168,10 +1196,11 @@ function configureWorkflow(row) {
     admin: ['Admin · Final decision', 'Review Desk 1 and Desk 2’s notes and assessment before recording the management decision. Approved applications go to Desk 3 for agreement and disbursement.', 'Send decision to Desk 3', 'decision'],
     desk3_agreement: ['Desk 3 · Agreement and disbursement', 'Prepare the agreement, record the disbursement details, and mark the loan disbursed when funds are released.', 'Mark loan as disbursed', null]
   };
-  const key = staffRole === 'desk2' ? stage : staffRole === 'desk3' ? stage : staffRole;
+  const stageKey = ({ desk1_intake:'desk1', desk2_review:'desk2_review', admin_review:'admin', desk3_agreement:'desk3_agreement' })[stage];
+  const key = staffRole === 'admin' ? stageKey : staffRole === 'desk2' ? stage : staffRole === 'desk3' ? stage : staffRole;
   const entry = config[key];
   if (!eligible || !entry) return;
-  const isReport = staffRole === 'desk2' && stage === 'desk2_review';
+  const isReport = ['desk2','admin'].includes(staffRole) && stage === 'desk2_review';
   const isAdminDecisionWithReport = staffRole === 'admin' && stage === 'admin_review' && Boolean(row.desk2_assessment);
   const reportFields = document.querySelector('#credit-assessment-fields');
   reportFields.hidden = !isReport;
@@ -1179,15 +1208,16 @@ function configureWorkflow(row) {
   if (isReport) renderCreditAssessment(row);
   document.querySelector('#workflow-title').textContent = entry[0];
   const missing = missingRequiredDocuments(row);
-  document.querySelector('#workflow-help').textContent = staffRole === 'desk1' && missing.length
-    ? `Required files must be uploaded before transfer. Missing: ${missing.join(', ')}. Use “Request missing documents” to send a secure upload link.`
+  document.querySelector('#workflow-help').textContent = staffRole === 'admin' && missing.length
+    ? `${entry[1]} Missing documents remain marked Incomplete, but do not block a transfer: ${missing.join(', ')}.`
     : entry[1];
-  document.querySelector('label[for="workflow-notes"]').textContent = staffRole === 'desk3' && stage === 'desk3_agreement' ? 'Agreement and disbursement notes' : 'Review notes';
-  document.querySelector('#workflow-notes').placeholder = isReport ? 'Optional additional notes for Admin.' : staffRole === 'desk1' ? 'Confirm documents are complete and legible. Record any missing, unclear, or inconsistent information.' : staffRole === 'desk2' ? 'Record risk assessment, affordability findings, document double-checks, and public-source URLs.' : staffRole === 'desk3' ? 'Record the agreement reference, repayment terms, disbursement date, and payment reference.' : 'Record your final decision and any conditions.';
+  const stageRole = ({ desk1_intake:'desk1', desk2_review:'desk2', desk3_agreement:'desk3' })[stage] || 'admin';
+  document.querySelector('label[for="workflow-notes"]').textContent = stage === 'desk3_agreement' ? 'Agreement and disbursement notes' : 'Review notes';
+  document.querySelector('#workflow-notes').placeholder = isReport ? 'Optional additional notes for Admin.' : stageRole === 'desk1' ? 'Confirm documents are complete and legible. Record any missing, unclear, or inconsistent information.' : stageRole === 'desk2' ? 'Record risk assessment, affordability findings, document double-checks, and public-source URLs.' : stageRole === 'desk3' ? 'Record the agreement reference, repayment terms, disbursement date, and payment reference.' : 'Record your final decision and any conditions.';
   document.querySelector('#workflow-notes').value = row[({ desk1:'desk1_notes', desk2_review:'desk2_review_notes', desk2_assessment:'desk2_assessment_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3_agreement:'desk3_agreement_notes' })[key]] || '';
   document.querySelector('#advance-workflow').textContent = entry[2];
-  document.querySelector('#advance-workflow').disabled = staffRole === 'desk1' && missing.length > 0;
-  const handoffRole = staffRole === 'desk1' ? 'desk2' : staffRole === 'desk2' ? 'admin' : staffRole === 'admin' && ['approve','approve_with_conditions'].includes(document.querySelector('#workflow-choice').value) ? 'desk3' : null;
+  document.querySelector('#advance-workflow').disabled = false;
+  const handoffRole = stage === 'desk1_intake' ? 'desk2' : stage === 'desk2_review' ? 'admin' : staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(document.querySelector('#workflow-choice').value) ? 'desk3' : null;
   const handoffAnchor = document.querySelector('#advance-workflow');
   const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'desk2' ? 'Send to Desk 2 employee' : handoffRole === 'admin' ? 'Send findings to administrator' : 'Send approved application to Desk 3 employee', handoffAnchor, true);
   const handoffField = document.querySelector('#workflow-assignee-field');
@@ -1199,9 +1229,13 @@ function configureWorkflow(row) {
   const amountInput = document.querySelector('#workflow-amount');
   const termLabel = document.querySelector('#workflow-term-label');
   const termInput = document.querySelector('#workflow-term');
-  const hasChoice = entry[3] === 'recommendation' || entry[3] === 'decision';
+  const hasChoice = stage === 'desk2_review' || entry[3] === 'decision';
   choice.hidden = !hasChoice; choiceLabel.hidden = !hasChoice;
   choice.innerHTML = '';
+  if (stage === 'desk2_review') {
+    choiceLabel.textContent = 'Affordability recommendation';
+    choice.innerHTML = '<option value="">Choose recommendation</option><option value="approve">Recommend approval</option><option value="decline">Recommend decline</option><option value="review">Refer to Admin</option>';
+  }
   if (entry[3] === 'decision') {
     choiceLabel.textContent = 'Administrative decision';
     choice.innerHTML = '<option value="">Choose decision</option><option value="approve">Approve</option><option value="approve_with_conditions">Approve with conditions</option><option value="reject">Decline application</option><option value="fraud">Mark as fraud</option><option value="cancel">Cancel application</option>';
@@ -1274,7 +1308,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   const selected = document.querySelector('#workflow-choice').value;
   const stage = selectedApplication.workflow_stage || 'desk1_intake';
   const amountInput = document.querySelector('#workflow-amount');
-  let report = staffRole === 'desk2' && stage === 'desk2_review' ? collectCreditAssessment() : null;
+  let report = ['desk2','admin'].includes(staffRole) && stage === 'desk2_review' ? collectCreditAssessment() : null;
   if (report && (!report.analyst_report || !report.recommendation || report.certification_confirmed !== 'Yes')) {
     error.textContent = 'Complete the analyst report, choose a recommendation, and confirm the analyst certification.'; error.hidden = false; return;
   }
@@ -1294,7 +1328,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
     report = { ...selectedApplication.desk2_assessment, management_decision: selected, approved_amount: approvedAmount, approved_term: approvedTerm };
   }
   const reportNotes = report?.analyst_report || '';
-  const handoffRole = staffRole === 'desk1' ? 'desk2' : staffRole === 'desk2' ? 'admin' : staffRole === 'admin' && ['approve','approve_with_conditions'].includes(selected) ? 'desk3' : null;
+  const handoffRole = stage === 'desk1_intake' ? 'desk2' : stage === 'desk2_review' ? 'admin' : staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(selected) ? 'desk3' : null;
   const assigneeSelect = document.querySelector('#workflow-assignee');
   const assignedTo = handoffRole ? assigneeSelect?.value : null;
   if (handoffRole && !assignedTo) { error.textContent = `Choose the ${handoffRole === 'admin' ? 'administrator' : `Desk ${handoffRole.slice(-1)} employee`} who will receive this application.`; error.hidden = false; return; }

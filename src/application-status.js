@@ -70,6 +70,9 @@ export function validateStatusTransition(oldStatus, newStatus, { role = null, no
   if (!APPLICATION_STATUSES.includes(newStatus)) return { ok: false, error: 'Choose a valid application status.' };
   if (from === newStatus) return { ok: true, noChange: true };
   if (reasonRequired && !String(note || '').trim()) return { ok: false, error: `Add a reason before changing the status to ${newStatus}.` };
+  // Administrators may override the workflow at any time. Keep notes for
+  // sensitive decisions and reopening as an audit requirement.
+  if (role === 'admin') return { ok: true, reopening: CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus) };
   if (newStatus === 'processing' && from === 'completed' && role !== 'desk1') return { ok: false, error: 'A Desk 1 employee starts Processing by claiming the completed application.' };
   if (CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus)) {
     if (newStatus === 'processing') return { ok: false, error: 'Reopen the application as Completed first; Desk 1 starts Processing when they claim it.' };

@@ -380,6 +380,15 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .report-check-options input{width:18px;min-height:18px;height:18px;flex:none;margin:1px 0 0;accent-color:var(--admin-teal)}
 .modal-field:has(strong){min-width:0}
 .modal-field strong{white-space:pre-wrap;overflow-wrap:anywhere}
+.staff-document-upload{margin:16px 0;padding:18px;border:1px solid var(--admin-border,#dce5ea);border-radius:16px;background:#f7fafb}
+.staff-document-upload h3{margin:0 0 7px;color:var(--admin-navy,#17384c);font-size:1.05rem}
+.staff-document-upload>p{margin:0 0 12px;color:var(--admin-muted,#607988);line-height:1.5}
+.staff-document-upload-controls{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(180px,1.4fr) auto;align-items:center;gap:10px}
+.staff-document-upload-controls select,.staff-document-upload-controls input{width:100%;min-width:0;min-height:46px;padding:9px 11px;border:1px solid #ccdbe2;border-radius:10px;background:#fff;color:var(--admin-navy,#17384c);font:inherit}
+.staff-document-upload-controls input[type=file]{font-size:.9rem}
+.staff-document-upload-status{margin:10px 0 0;color:var(--admin-navy,#17384c);font-weight:600}
+#admin-status-card>p{margin:0 0 12px;color:var(--admin-muted,#607988);line-height:1.5}
+@media(max-width:700px){.staff-document-upload-controls{grid-template-columns:1fr}.staff-document-upload-controls .button{width:100%}}
 @media(max-width:700px){.assessment-report-grid,.report-check-options{grid-template-columns:1fr}.assessment-report-section{padding:11px}}
 
 /* Keep the admin navigation usable when the list is taller than the viewport. */
