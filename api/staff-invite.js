@@ -21,10 +21,15 @@ export default async function handler(req, res) {
   if (!token) return json(res, 401, { error: 'Please sign in again.' });
 
   const role = ['admin', 'desk1', 'desk2', 'desk3'].includes(req.body?.role) ? req.body.role : 'desk1';
+  const deskLabel = role === 'admin' ? null : (typeof req.body?.deskLabel === 'string' ? req.body.deskLabel.trim() : '');
   let email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return json(res, 400, { error: 'Enter a valid staff email address.' });
   }
+  if (role !== 'admin' && !new RegExp(`^Desk ${role.slice(-1)}[A-Z]$`).test(deskLabel)) {
+    return json(res, 400, { error: `Choose a Desk ${role.slice(-1)} lane such as Desk ${role.slice(-1)}A.` });
+  }
+  if (role !== 'admin' && !email.endsWith('@kemlanfinancing.com')) return json(res, 400, { error: 'Use the staff member’s @kemlanfinancing.com email address.' });
 
   const base = supabaseUrl.replace(/\/$/, '');
   try {
@@ -40,7 +45,11 @@ export default async function handler(req, res) {
     if (!allowlistResponse.ok) return json(res, 502, { error: 'Could not verify staff permissions.' });
     const allowlist = await allowlistResponse.json();
     if (!allowlist.length || allowlist[0].role !== 'admin') return json(res, 403, { error: 'Only an authorized administrator can invite staff.' });
-    if (role !== 'admin' && email !== `${role}@kemlanfinancing.com`) return json(res, 400, { error: `Desk account email must be ${role}@kemlanfinancing.com.` });
+    if (deskLabel) {
+      const laneResponse = await fetch(`${base}/rest/v1/admin_users?select=user_id&desk_label=eq.${encodeURIComponent(deskLabel)}&limit=1`, { headers: privilegedHeaders(serviceKey) });
+      if (!laneResponse.ok) return json(res, 502, { error: 'Could not check whether this desk lane is already assigned. Apply the staff lane migration and retry.' });
+      if ((await laneResponse.json()).length) return json(res, 409, { error: `${deskLabel} is already assigned to a staff member. Choose the next available letter.` });
+    }
 
     const inviteResponse = await fetch(`${base}/auth/v1/invite`, {
       method: 'POST',
@@ -63,7 +72,7 @@ export default async function handler(req, res) {
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates,return=minimal'
       },
-      body: JSON.stringify({ user_id: invitedUserId, role, staff_email: email })
+      body: JSON.stringify({ user_id: invitedUserId, role, staff_email: email, desk_label: deskLabel })
     });
     if (!grantResponse.ok) {
       return json(res, 502, { error: 'The invitation email was sent, but dashboard access could not be granted. Ask an administrator to finish adding this account.' });

@@ -19,6 +19,9 @@ const inviteToggle = document.querySelector('#toggle-invite');
 let accessToken = null;
 let selectedApplication = null;
 let staffRole = null;
+let staffLane = null;
+let currentUserId = null;
+let staffDirectory = [];
 let currentPage = 1;
 let activePage = 'dashboard';
 let activeDesk = null;
@@ -293,11 +296,11 @@ function setSignedIn(signedIn) {
   document.body.classList.toggle('admin-signed-in', signedIn);
   document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || !isAdminWorkspace || staffRole !== 'admin'; });
   const chip = document.querySelector('.staff-chip');
-  if (chip) { chip.querySelector('strong').textContent = staffRole === 'admin' ? 'Administrator' : `Desk ${String(staffRole || '').slice(-1)}`; chip.querySelector('small').textContent = 'Authorized access'; }
+  if (chip) { chip.querySelector('strong').textContent = staffRole === 'admin' ? 'Administrator' : (staffLane || `Desk ${String(staffRole || '').slice(-1)}`); chip.querySelector('small').textContent = 'Authorized access'; }
   const sidebarRole = document.querySelector('#sidebar-role-title');
-  if (sidebarRole) sidebarRole.textContent = staffRole === 'admin' ? 'Admin' : `Desk ${String(staffRole || '').slice(-1)} workspace`;
+  if (sidebarRole) sidebarRole.textContent = staffRole === 'admin' ? 'Admin' : `${staffLane || `Desk ${String(staffRole || '').slice(-1)}`} workspace`;
   const topbarEyebrow = document.querySelector('.dashboard-topbar .eyebrow');
-  if (topbarEyebrow) topbarEyebrow.textContent = isAdminWorkspace ? 'KEMLAN FINANCING · ADMIN' : `KEMLAN FINANCING · DESK ${String(staffRole || '').slice(-1)}`;
+  if (topbarEyebrow) topbarEyebrow.textContent = isAdminWorkspace ? 'KEMLAN FINANCING · ADMIN' : `KEMLAN FINANCING · ${staffLane || `DESK ${String(staffRole || '').slice(-1)}`}`;
   document.querySelector('.dashboard-title-role')?.remove();
   document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
     const page = button.dataset.page;
@@ -310,9 +313,9 @@ function setSignedIn(signedIn) {
     caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','APPLICATIONS','DESKS'].includes(captionText);
   });
   const reviewProcessing = document.querySelector('#review-pending');
-  const viewNew = document.querySelector('#show-new');
+  const viewCompleted = document.querySelector('#show-completed');
   if (reviewProcessing) reviewProcessing.hidden = !signedIn || staffRole === 'desk1';
-  if (viewNew) viewNew.hidden = !signedIn || (staffRole !== 'desk1' && staffRole !== 'admin');
+  if (viewCompleted) viewCompleted.hidden = !signedIn || (staffRole !== 'desk1' && staffRole !== 'admin');
   if (signedIn && !notificationTimer) notificationTimer = window.setInterval(refreshDashboardData, 15000);
   if (!signedIn && notificationTimer) { window.clearInterval(notificationTimer); notificationTimer = null; }
 }
@@ -328,6 +331,7 @@ function renderNavbarNotifications(rows, summary = summarizeApplications(rows)) 
   const activeRows = rows.filter(row => !row.deleted_at && !CLOSED_APPLICATION_STATUSES.has(applicationStatus(row)));
   const counts = {
     ...summary.counts,
+    completed: summary.counts.completed,
     deleted: summary.deleted,
     desk1: activeRows.filter(row => (row.current_desk || row.assigned_desk || 'desk1') === 'desk1' && (row.workflow_stage || 'desk1_intake') === 'desk1_intake').length,
     desk2: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'desk2' && row.workflow_stage === 'desk2_review').length,
@@ -374,14 +378,14 @@ async function loadApplications() {
   document.querySelector('#total-count').textContent = summary.total;
   document.querySelector('#pending-count').textContent = summary.counts.processing;
   document.querySelector('#approved-count').textContent = summary.counts.approved;
-  document.querySelector('#requested-total').textContent = new Intl.NumberFormat('en-JM', { style: 'currency', currency: 'JMD', maximumFractionDigits: 0 }).format(summary.requestedTotal);
-  const breakdownIds = { new: 'new', incomplete: 'incomplete', pending: 'processing', approved: 'approved', rejected: 'rejected', fraud: 'fraud', cancelled: 'cancelled', disbursed: 'disbursed' };
+  const breakdownIds = { completed: 'completed', incomplete: 'incomplete', pending: 'processing', approved: 'approved', rejected: 'rejected', fraud: 'fraud', cancelled: 'cancelled', disbursed: 'disbursed' };
   for (const [key, status] of Object.entries(breakdownIds)) {
     const count = summary.counts[status];
     document.querySelector(`#breakdown-${key}-count`).textContent = count;
     document.querySelector(`#breakdown-${key}-bar`).style.width = `${summary.total ? (count / summary.total) * 100 : 0}%`;
   }
   document.querySelector('#qr-overview-count').textContent = summary.qrTotal;
+  renderFinancials(summary);
   if (staffRole === 'admin') {
     try { await loadActivity(); }
     catch (error) {
@@ -405,9 +409,11 @@ async function loadApplications() {
     tr.dataset.workflowStage = workflowStage;
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
-    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="new" ${status === 'new' ? 'selected' : ''}>New</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' || status === 'pending_approval' ? 'selected' : ''}>Processing</option><option value="approved" disabled ${status === 'approved' ? 'selected' : ''}>Approved · use workflow</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" disabled ${status === 'disbursed' ? 'selected' : ''}>Disbursed · Desk 3</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<span class="workflow-stage-label">${row.deleted_at ? 'Archived record' : safe(stageLabel(workflowStage))}</span>`;
+    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="completed" ${status === 'completed' ? 'selected' : ''}>Completed</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" disabled ${status === 'processing' ? 'selected' : ''}>Processing · Desk 1 starts review</option><option value="approved" disabled ${status === 'approved' ? 'selected' : ''}>Approved · use workflow</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" disabled ${status === 'disbursed' ? 'selected' : ''}>Disbursed · Desk 3</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<span class="workflow-stage-label">${row.deleted_at ? 'Archived record' : safe(stageLabel(workflowStage))}</span>`;
     const process = row.deleted_at ? 'Archived record' : stageLabel(workflowStage);
-    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
+    const owner = staffDirectory.find(user => user.user_id === row.assigned_to);
+    const ownerLabel = owner ? (owner.desk_label || 'Admin') : 'Unassigned';
+    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="desk-owner-badge ${owner ? '' : 'is-unassigned'}">${safe(ownerLabel)}</span>${owner ? `<small>${safe(owner.staff_email || '')}</small>` : ''}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
     tr.addEventListener('click', event => { if (!event.target.closest('.row-actions')) showDetails(row); });
@@ -470,7 +476,26 @@ function filterApplications() {
   document.querySelector('#next-page').disabled = currentPage === pageCount;
 }
 
+function renderFinancials(summary = summarizeApplications(applicationRows)) {
+  const total = document.querySelector('#financials-total');
+  const body = document.querySelector('#financials-body');
+  if (!total || !body || staffRole !== 'admin') return;
+  const money = amount => new Intl.NumberFormat('en-JM', { style: 'currency', currency: 'JMD', maximumFractionDigits: 0 }).format(amount || 0);
+  total.textContent = money(summary.requestedTotal);
+  document.querySelector('#financials-application-count').textContent = `${summary.total} active and closed applications included`;
+  body.replaceChildren();
+  const order = ['completed','incomplete','processing','approved','rejected','fraud','cancelled','disbursed'];
+  for (const status of order) {
+    const row = document.createElement('tr');
+    const name = document.createElement('th'); name.scope = 'row'; name.textContent = statusLabel(status);
+    const count = document.createElement('td'); count.textContent = String(summary.counts[status] || 0);
+    const amount = document.createElement('td'); amount.textContent = money(summary.requestedByStatus[status] || 0);
+    row.append(name, count, amount); body.append(row);
+  }
+}
+
 function setAdminPage(page, options = {}) {
+  if (page === 'financials' && (!isAdminWorkspace || staffRole !== 'admin')) return;
   activePage = page;
   activeDesk = page === 'desk' ? options.desk : null;
   activeStage = page === 'applications' ? options.stage || null : null;
@@ -480,18 +505,21 @@ function setAdminPage(page, options = {}) {
   document.querySelector('#from-date').value = '';
   document.querySelector('#to-date').value = '';
   currentPage = 1;
-  dashboard.classList.remove('view-dashboard','view-applications','view-desk','view-staff','view-desk-monitor','view-desk-work');
+  dashboard.classList.remove('view-dashboard','view-applications','view-desk','view-staff','view-financials','view-desk-monitor','view-desk-work');
   const pageClass = page === 'desk' ? (staffRole === 'admin' ? 'view-desk-monitor' : 'view-desk-work') : `view-${page}`;
   dashboard.classList.add(pageClass);
   const staffPage = document.querySelector('#staff-page');
   staffPage.hidden = page !== 'staff' || staffRole !== 'admin';
+  const financialsPage = document.querySelector('#financials-page');
+  financialsPage.hidden = page !== 'financials' || staffRole !== 'admin';
   const deskMonitor = document.querySelector('#desk-monitor-page');
   deskMonitor.hidden = page !== 'desk' || staffRole !== 'admin';
   const titles = {
     dashboard: ['Dashboard', 'Recent applications', 'Review a submission, update its status, or print it to PDF.'],
     applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
     desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'Assigned applications', deskViewDescription(options.desk)],
-    staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.']
+    staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.'],
+    financials: ['Financials', 'Requested loan amounts', 'Review amounts grouped by each application’s current status.']
   };
   const title = titles[page] || titles.dashboard;
   document.querySelector('.dashboard-topbar h1').textContent = title[0];
@@ -504,20 +532,21 @@ function setAdminPage(page, options = {}) {
   });
   if (page === 'desk' && staffRole === 'admin') renderDeskMonitor(options.desk);
   if (page === 'staff' && staffRole === 'admin') loadStaffUsers();
+  if (page === 'financials' && staffRole === 'admin') renderFinancials();
   else filterApplications();
 }
 
 function applicationViewTitle(options) {
   if (options.source === 'qr') return options.status && options.status !== 'all' ? `${statusLabel(options.status)} · QR applications` : 'QR applications';
   if (options.stage === 'admin_review') return 'Desk 2 reports for Admin';
-  return ({ incomplete: 'Incomplete applications', new: 'New enquiries', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications', disbursed: 'Disbursed applications', deleted: 'Deleted applications' })[options.status] || 'All applications';
+  return ({ completed: 'Completed applications', incomplete: 'Incomplete applications', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications', disbursed: 'Disbursed applications', deleted: 'Deleted applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
   if (options.source === 'qr') return options.status && options.status !== 'all'
     ? `QR code applications with ${statusLabel(options.status).toLowerCase()} status.`
     : 'Active applications from the QR code landing page. Completed files are organized on their status pages.';
   if (options.stage === 'admin_review') return 'Desk 2 credit risk and fraud assessments awaiting the administrator’s final decision.';
-  return ({ incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', new: 'Review newly submitted loan applications.', processing: 'Applications currently moving through the desk workflow.', approved: 'Applications approved by an administrator and moving through agreement preparation or awaiting disbursement.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.', disbursed: 'Loans Desk 3 has marked as disbursed.', deleted: 'Applications removed from active work and retained here for administrator audit.' })[options.status] || 'Search, review, print, and update submitted applications.';
+  return ({ completed: 'Applications with all required documents that Desk 1 has not started reviewing yet.', incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', processing: 'Applications currently being reviewed by a desk.', approved: 'Applications approved by an administrator and moving through agreement preparation or awaiting disbursement.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.', disbursed: 'Loans Desk 3 has marked as disbursed.', deleted: 'Applications removed from active work and retained here for administrator audit.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
 function deskViewTitle(desk) { return ({ desk1: 'Desk 1 overview', desk2: 'Desk 2 overview', desk3: 'Desk 3 overview' })[desk] || 'Desk overview'; }
 function deskViewDescription(desk) { return ({ desk1: 'Monitor intake work, document checks, and staff handoffs.', desk2: 'Monitor affordability reviews, public-source findings, and recommendations.', desk3: 'Monitor agreement drafting and file completion.' })[desk] || 'Review desk workload and recent actions.'; }
@@ -529,16 +558,18 @@ async function loadStaffUsers() {
   message.textContent = 'Loading staff users…';
   body.replaceChildren();
   try {
-    const response = await fetch(`${URL}/rest/v1/admin_users?select=user_id,staff_email,role,added_at&order=added_at.asc`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    const response = await fetch(`${URL}/rest/v1/admin_users?select=user_id,staff_email,role,desk_label,added_at&order=added_at.asc`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!response.ok) throw new Error('Could not load staff users. Apply the latest desk workflow migration, then refresh.');
     const users = await response.json();
+    staffDirectory = users;
     for (const user of users) {
       const row = document.createElement('tr');
       const email = document.createElement('td'); email.textContent = user.staff_email || 'Email unavailable';
+      const lane = document.createElement('td'); lane.textContent = user.desk_label || '—';
       const role = document.createElement('td');
       const badge = document.createElement('span'); badge.className = `staff-role-badge staff-role-${user.role}`; badge.textContent = user.role === 'admin' ? 'Administrator' : `Desk ${user.role.slice(-1)}`; role.append(badge);
       const added = document.createElement('td'); added.textContent = user.added_at ? dateLabel(user.added_at) : '—';
-      row.append(email, role, added); body.append(row);
+      row.append(email, lane, role, added); body.append(row);
     }
     message.textContent = users.length ? `${users.length} authorized staff account${users.length === 1 ? '' : 's'}.` : 'No staff accounts found.';
   } catch (error) { message.textContent = error.message; message.classList.add('error'); }
@@ -550,7 +581,7 @@ function localDateKey(date) {
 }
 
 function statusLabel(status) {
-  return ({ new: 'New enquiry', incomplete: 'Incomplete', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled', disbursed: 'Disbursed', deleted: 'Deleted' })[status] || 'New enquiry';
+  return ({ completed: 'Completed', new: 'Completed', incomplete: 'Incomplete', processing: 'Processing', pending_approval: 'Processing', approved: 'Approved', rejected: 'Rejected', fraud: 'Fraud', cancelled: 'Cancelled', disbursed: 'Disbursed', deleted: 'Deleted' })[status] || 'Completed';
 }
 function stageLabel(stage) { return ({ desk1_intake: 'Desk 1 · Intake', desk2_review: 'Desk 2 · Review', admin_review: 'Admin · Decision', desk2_final: 'Desk 2 · Final review', desk3_agreement: 'Desk 3 · Agreement', complete: 'Complete' })[stage] || 'Desk 1 · Intake'; }
 function workflowStageClass(stage, deleted) {
@@ -1055,15 +1086,72 @@ function printCreditAssessment(row, report, isDraft = false) {
   window.setTimeout(() => window.print(), 80);
 }
 
+function ensureAssigneeControl(id, labelText, anchor, before = false) {
+  let field = document.querySelector(`#${id}-field`);
+  if (!field) {
+    field = document.createElement('label');
+    field.id = `${id}-field`;
+    field.className = 'assignee-field';
+    field.htmlFor = id;
+    field.innerHTML = `<span>${safe(labelText)}</span><select id="${id}"></select>`;
+    anchor.insertAdjacentElement(before ? 'beforebegin' : 'afterend', field);
+  }
+  return field.querySelector('select');
+}
+
+function populateAssigneeSelect(select, role, selectedId = '') {
+  const staff = staffDirectory.filter(user => user.role === role);
+  select.replaceChildren(new Option('Choose a staff member', ''));
+  for (const user of staff) {
+    const label = `${user.desk_label || 'Administrator'} · ${user.staff_email || 'Staff member'}`;
+    select.add(new Option(label, user.user_id, false, user.user_id === selectedId));
+  }
+}
+
 function configureWorkflow(row) {
   const card = document.querySelector('#workflow-card');
   const stage = row.workflow_stage || 'desk1_intake';
-  const eligible = !row.deleted_at && ((staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && stage === 'desk2_review') || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review'));
+  const roleStageMatch = (staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && stage === 'desk2_review') || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review');
+  const isDeskWorker = staffRole !== 'admin';
+  const unassigned = !row.assigned_to;
+  const ownsApplication = row.assigned_to === currentUserId;
+  const availableForDesk = isDeskWorker && roleStageMatch && (!row.assigned_to || ownsApplication);
+  const eligible = !row.deleted_at && ((staffRole === 'admin' && roleStageMatch) || availableForDesk);
   card.hidden = !eligible;
+  let claimButton = document.querySelector('#claim-application');
+  if (!claimButton) {
+    claimButton = document.createElement('button');
+    claimButton.id = 'claim-application'; claimButton.type = 'button'; claimButton.className = 'button button-outline claim-application';
+    claimButton.textContent = 'Claim application';
+    document.querySelector('#workflow-notes').insertAdjacentElement('beforebegin', claimButton);
+    claimButton.addEventListener('click', async () => {
+      if (!selectedApplication) return;
+      claimButton.disabled = true;
+      try {
+        const response = await fetch(`${URL}/rest/v1/rpc/claim_application`, { method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_application_id: selectedApplication.id }) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.message || 'Could not claim this application. Apply the staff lane migration and retry.');
+        await loadApplications();
+        selectedApplication = applicationRows.find(item => item.id === selectedApplication.id) || selectedApplication;
+        showDetails(selectedApplication);
+      } catch (error) {
+        const workflowError = document.querySelector('#workflow-error'); workflowError.textContent = error.message; workflowError.hidden = false;
+      } finally { claimButton.disabled = false; }
+    });
+  }
+  claimButton.hidden = !availableForDesk || !unassigned;
+  const workerInputs = [...card.querySelectorAll('textarea,select,input,button')].filter(element => element !== claimButton && element.id !== 'workflow-error');
+  workerInputs.forEach(element => { if (isDeskWorker && unassigned && availableForDesk) element.disabled = true; else if (element.id !== 'reject-application') element.disabled = false; });
   document.querySelector('#admin-status-card').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
   const routeCard = document.querySelector('#admin-route-card');
   routeCard.hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
-  if (staffRole === 'admin' && !row.deleted_at) document.querySelector('#admin-route-desk').value = row.current_desk || row.assigned_desk || 'desk1';
+  if (staffRole === 'admin' && !row.deleted_at) {
+    document.querySelector('#admin-route-desk').value = row.current_desk || row.assigned_desk || 'desk1';
+    const routeDesk = document.querySelector('#admin-route-desk');
+    const routeSelect = ensureAssigneeControl('admin-route-assignee', 'Assign to employee', routeDesk);
+    const selectedDesk = routeDesk.value;
+    populateAssigneeSelect(routeSelect, selectedDesk, row.current_desk === selectedDesk ? row.assigned_to : '');
+  }
   const routeResult = document.querySelector('#admin-route-result');
   routeResult.hidden = true;
   routeResult.textContent = '';
@@ -1099,6 +1187,12 @@ function configureWorkflow(row) {
   document.querySelector('#workflow-notes').value = row[({ desk1:'desk1_notes', desk2_review:'desk2_review_notes', desk2_assessment:'desk2_assessment_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3_agreement:'desk3_agreement_notes' })[key]] || '';
   document.querySelector('#advance-workflow').textContent = entry[2];
   document.querySelector('#advance-workflow').disabled = staffRole === 'desk1' && missing.length > 0;
+  const handoffRole = staffRole === 'desk1' ? 'desk2' : staffRole === 'desk2' ? 'admin' : staffRole === 'admin' && ['approve','approve_with_conditions'].includes(document.querySelector('#workflow-choice').value) ? 'desk3' : null;
+  const handoffAnchor = document.querySelector('#advance-workflow');
+  const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'desk2' ? 'Send to Desk 2 employee' : handoffRole === 'admin' ? 'Send findings to administrator' : 'Send approved application to Desk 3 employee', handoffAnchor, true);
+  const handoffField = document.querySelector('#workflow-assignee-field');
+  handoffField.hidden = !handoffRole;
+  if (handoffRole) populateAssigneeSelect(handoffSelect, handoffRole, '');
   const choice = document.querySelector('#workflow-choice');
   const choiceLabel = document.querySelector('#workflow-choice-label');
   const amountLabel = document.querySelector('#workflow-amount-label');
@@ -1121,22 +1215,46 @@ function configureWorkflow(row) {
   termInput.value = row.desk2_assessment?.approved_term || row.desk2_assessment?.recommended_term || '';
 }
 
+document.querySelector('#admin-route-desk').addEventListener('change', event => {
+  const select = document.querySelector('#admin-route-assignee');
+  const field = document.querySelector('#admin-route-assignee-field');
+  if (!select || !field) return;
+  populateAssigneeSelect(select, event.target.value, '');
+  field.querySelector('span').textContent = event.target.value === 'admin' ? 'Assign to administrator' : `Assign to Desk ${event.target.value.slice(-1)} employee`;
+});
+document.querySelector('#workflow-choice').addEventListener('change', event => {
+  const field = document.querySelector('#workflow-assignee-field');
+  if (!field || staffRole !== 'admin') return;
+  const needsDesk3 = ['approve','approve_with_conditions'].includes(event.target.value);
+  field.hidden = !needsDesk3;
+  field.querySelector('span').textContent = 'Send approved application to Desk 3 employee';
+  if (needsDesk3) populateAssigneeSelect(document.querySelector('#workflow-assignee'), 'desk3', '');
+});
+
 document.querySelector('#admin-route-application').addEventListener('click', async event => {
   if (!selectedApplication || staffRole !== 'admin') return;
   const button = event.currentTarget;
   const result = document.querySelector('#admin-route-result');
   const desk = document.querySelector('#admin-route-desk').value;
+  const routeAssignee = document.querySelector('#admin-route-assignee')?.value;
+  if (!routeAssignee) {
+    result.textContent = 'Choose a staff member on the selected desk.';
+    result.hidden = false;
+    result.classList.add('error');
+    return;
+  }
   button.disabled = true;
   result.hidden = true;
   try {
     const response = await fetch(`${URL}/rest/v1/rpc/assign_application_owner`, {
       method: 'POST',
       headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_application_id: selectedApplication.id, p_current_desk: desk, p_assigned_to: null })
+    body: JSON.stringify({ p_application_id: selectedApplication.id, p_current_desk: desk, p_assigned_to: routeAssignee })
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || 'Could not reassign this application. Apply the admin routing migration in Supabase, then try again.');
-    result.textContent = `Application sent to ${desk === 'admin' ? 'Admin' : `Desk ${desk.slice(-1)}`}. Its status was not changed.`;
+    const recipient = staffDirectory.find(user => user.user_id === routeAssignee);
+    result.textContent = `Application assigned to ${recipient?.desk_label || 'Administrator'}${recipient?.staff_email ? ` (${recipient.staff_email})` : ''}. Its status was not changed.`;
     result.hidden = false;
     await loadApplications();
     selectedApplication = applicationRows.find(row => row.id === selectedApplication.id) || selectedApplication;
@@ -1176,7 +1294,11 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
     report = { ...selectedApplication.desk2_assessment, management_decision: selected, approved_amount: approvedAmount, approved_term: approvedTerm };
   }
   const reportNotes = report?.analyst_report || '';
-  const body = { p_application_id: selectedApplication.id, p_notes: notes || reportNotes, p_recommendation: report ? desk2Recommendation : null, p_recommended_amount: recommendedAmount, p_decision: staffRole === 'admin' ? selected : null, p_report: report };
+  const handoffRole = staffRole === 'desk1' ? 'desk2' : staffRole === 'desk2' ? 'admin' : staffRole === 'admin' && ['approve','approve_with_conditions'].includes(selected) ? 'desk3' : null;
+  const assigneeSelect = document.querySelector('#workflow-assignee');
+  const assignedTo = handoffRole ? assigneeSelect?.value : null;
+  if (handoffRole && !assignedTo) { error.textContent = `Choose the ${handoffRole === 'admin' ? 'administrator' : `Desk ${handoffRole.slice(-1)} employee`} who will receive this application.`; error.hidden = false; return; }
+  const body = { p_application_id: selectedApplication.id, p_notes: notes || reportNotes, p_recommendation: report ? desk2Recommendation : null, p_recommended_amount: recommendedAmount, p_decision: staffRole === 'admin' ? selected : null, p_report: report, p_assigned_to: assignedTo || null };
   button.disabled = true;
   try {
     const response = await fetch(`${URL}/rest/v1/rpc/advance_application`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
@@ -1252,12 +1374,15 @@ async function signInWithToken(token) {
     const identityResponse = await fetch(`${URL}/auth/v1/user`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!identityResponse.ok) throw new Error('Your session has expired. Please sign in again.');
     const identity = await identityResponse.json();
-    const roleResponse = await fetch(`${URL}/rest/v1/admin_users?select=role&user_id=eq.${encodeURIComponent(identity.id)}&limit=1`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    const roleResponse = await fetch(`${URL}/rest/v1/admin_users?select=role,desk_label,staff_email&user_id=eq.${encodeURIComponent(identity.id)}&limit=1`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!roleResponse.ok) throw new Error('Could not verify staff permissions. Apply supabase/desk-workflow.sql, then sign in again.');
-    const staff = await roleResponse.json(); staffRole = staff[0]?.role;
+    const staff = await roleResponse.json(); staffRole = staff[0]?.role; staffLane = staff[0]?.desk_label || null; currentUserId = identity.id;
     if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
     if (isAdminWorkspace && staffRole !== 'admin') { window.location.replace('/staff'); return; }
     if (!isAdminWorkspace && staffRole === 'admin') { window.location.replace('/admin.html'); return; }
+    const rosterResponse = await fetch(`${URL}/rest/v1/admin_users?select=user_id,staff_email,role,desk_label,added_at&order=added_at.asc`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (!rosterResponse.ok) throw new Error('Could not load the desk staff directory. Apply the staff lanes migration in Supabase, then sign in again.');
+    staffDirectory = await rosterResponse.json();
     await loadApplications(); setSignedIn(true); setAdminPage('dashboard');
   }
   catch (error) { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); showError(error.message); }
@@ -1283,8 +1408,23 @@ signout.addEventListener('click', () => { sessionStorage.removeItem('kemlan_admi
 document.querySelector('#invite-role').addEventListener('change', event => {
   const role = event.target.value;
   const email = document.querySelector('#invite-email');
-  if (role === 'admin') { email.value = ''; email.readOnly = false; email.placeholder = 'manager@kemlanfinancing.com'; }
-  else { email.value = `${role}@kemlanfinancing.com`; email.readOnly = true; }
+  const laneField = document.querySelector('#invite-lane-field');
+  const laneInput = document.querySelector('#invite-desk-label');
+  if (role === 'admin') {
+    laneField.hidden = true; laneInput.required = false; laneInput.value = '';
+    email.value = ''; email.readOnly = false; email.placeholder = 'manager@kemlanfinancing.com';
+  } else {
+    laneField.hidden = false; laneInput.required = true;
+    const existing = new Set(staffDirectory.filter(user => user.role === role).map(user => user.desk_label));
+    let suffix = 65; while (existing.has(`Desk ${role.slice(-1)}${String.fromCharCode(suffix)}`) && suffix < 90) suffix++;
+    laneInput.value = `Desk ${role.slice(-1)}${String.fromCharCode(suffix)}`;
+    email.readOnly = false; email.value = `${role}${String.fromCharCode(suffix).toLowerCase()}@kemlanfinancing.com`; email.placeholder = `${role}${String.fromCharCode(suffix).toLowerCase()}@kemlanfinancing.com`;
+  }
+});
+document.querySelector('#invite-desk-label').addEventListener('input', event => {
+  const role = document.querySelector('#invite-role').value;
+  const match = new RegExp(`^Desk ${role.slice(-1)}([A-Z])$`).exec(event.target.value.trim());
+  if (role !== 'admin' && match) document.querySelector('#invite-email').value = `${role}${match[1].toLowerCase()}@kemlanfinancing.com`;
 });
 document.querySelector('#invite-role').dispatchEvent(new Event('change'));
 inviteToggle.addEventListener('click', () => {
@@ -1306,7 +1446,7 @@ inviteForm.addEventListener('submit', async event => {
     const response = await fetch('/api/staff-invite', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ email, role })
+      body: JSON.stringify({ email, role, deskLabel: formData.get('deskLabel') || null })
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.error || 'Could not send invitation. Please try again.');
@@ -1383,7 +1523,8 @@ document.querySelector('#clear-filters').addEventListener('click', () => {
 });
 document.querySelector('#view-qr-applications').addEventListener('click', () => setAdminPage('applications', { source: 'qr' }));
 document.querySelector('#review-pending').addEventListener('click', () => setAdminPage('applications', { status: 'processing' }));
-document.querySelector('#show-new').addEventListener('click', () => setAdminPage('applications', { status: 'new' }));
+document.querySelector('#show-completed').addEventListener('click', () => setAdminPage('applications', { status: 'completed' }));
+document.querySelector('#refresh-financials').addEventListener('click', async () => { await loadApplications(); setAdminPage('financials'); });
 document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => button.addEventListener('click', () => {
   const page = button.dataset.page;
   setAdminPage(page, { status: button.dataset.status, source: button.dataset.source, stage: button.dataset.stage, desk: button.dataset.desk });
