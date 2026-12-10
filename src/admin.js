@@ -1259,10 +1259,11 @@ document.querySelector('#admin-route-desk').addEventListener('change', event => 
 document.querySelector('#workflow-choice').addEventListener('change', event => {
   const field = document.querySelector('#workflow-assignee-field');
   if (!field || staffRole !== 'admin') return;
-  const needsDesk3 = ['approve','approve_with_conditions'].includes(event.target.value);
-  field.hidden = !needsDesk3;
-  field.querySelector('span').textContent = 'Send approved application to Desk 3 employee';
-  if (needsDesk3) populateAssigneeSelect(document.querySelector('#workflow-assignee'), 'desk3', '');
+  const stage = selectedApplication?.workflow_stage || 'desk1_intake';
+  const targetRole = stage === 'desk2_review' ? 'admin' : stage === 'admin_review' && ['approve','approve_with_conditions'].includes(event.target.value) ? 'desk3' : null;
+  field.hidden = !targetRole;
+  field.querySelector('span').textContent = targetRole === 'admin' ? 'Send findings to administrator' : 'Send approved application to Desk 3 employee';
+  if (targetRole) populateAssigneeSelect(document.querySelector('#workflow-assignee'), targetRole, '');
 });
 
 document.querySelector('#admin-route-application').addEventListener('click', async event => {
