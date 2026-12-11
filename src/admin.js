@@ -93,7 +93,6 @@ const CREDIT_ASSESSMENT_SECTIONS = [
     { key: 'adjusted_disposable_income', label: 'Adjusted disposable income (JMD)', type: 'currency' },
     { key: 'maximum_affordable_repayment', label: '40% maximum affordable repayment (JMD)', type: 'currency' },
     { key: 'recommended_product', label: 'Recommended product', type: 'text' },
-    { key: 'maximum_recommended_loan_amount', label: 'Maximum recommended loan amount (JMD)', type: 'currency' },
     { key: 'affordability_outcome', label: 'Affordability outcome', type: 'select', options: ['Affordable','Affordable with conditions','Not affordable'] }
   ] },
   { title: '8. Fraud risk assessment', fields: [
@@ -128,6 +127,34 @@ const CREDIT_ASSESSMENT_SECTIONS = [
   ] }
 ];
 const REPORT_LABELS = Object.fromEntries(CREDIT_ASSESSMENT_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
+const RETIRED_REPORT_KEYS = new Set(['maximum_recommended_loan_amount']);
+const DESK2_FORM_SECTIONS = [
+  { title: 'Document review', fields: [
+    { key: 'documents_received', label: 'Documents reviewed', type: 'checks', options: ['Application and ID','TRN and address','Payslips','Bank statements','Desk 1 notes'] },
+    { key: 'document_legibility', label: 'Document legibility', type: 'select', options: ['Clear','Some issues','Unreadable','Not yet reviewed'] },
+    { key: 'document_authenticity', label: 'Authenticity review', type: 'select', options: ['No concerns found','Needs further review','Possible concerns','Not yet reviewed'] },
+    { key: 'document_findings', label: 'Document findings', type: 'textarea' }
+  ] },
+  { title: 'Income and affordability', fields: [
+    { key: 'verified_monthly_income', label: 'Verified monthly income (JMD)', type: 'currency' },
+    { key: 'monthly_obligations', label: 'Monthly obligations (JMD)', type: 'currency' },
+    { key: 'affordable_monthly_payment', label: 'Affordable monthly payment (JMD)', type: 'currency' },
+    { key: 'affordability_result', label: 'Affordability result', type: 'select', options: ['Affordable','Affordable with conditions','Not affordable','Needs more information'] }
+  ] },
+  { title: 'Public checks and risk', fields: [
+    { key: 'public_checks_result', label: 'Public records and identity checks', type: 'select', options: ['No adverse findings','Findings need review','Unable to verify','Not yet checked'] },
+    { key: 'risk_level', label: 'Overall risk level', type: 'select', options: ['Low','Moderate','High','Needs further review'] },
+    { key: 'risk_flags', label: 'Flags for Admin to review', type: 'checks', options: ['Identity mismatch','Document concern','Income inconsistency','Undisclosed obligations','Public record concern','Other'] },
+    { key: 'risk_findings', label: 'Risk findings and source notes', type: 'textarea' }
+  ] },
+  { title: 'Recommendation', fields: [
+    { key: 'recommendation', label: 'Desk 2 recommendation', type: 'select', options: ['Recommend approval','Recommend approval with conditions','Refer for further review','Recommend decline'] },
+    { key: 'recommended_term', label: 'Recommended term (optional)', type: 'text' },
+    { key: 'analyst_report', label: 'Summary for Admin', type: 'textarea' }
+  ] }
+];
+const DESK2_REPORT_LABELS = Object.fromEntries(DESK2_FORM_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
+Object.assign(REPORT_LABELS, DESK2_REPORT_LABELS);
 
 function missingRequiredDocuments(row) {
   const uploaded = new Set((Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).map(file => file?.document_type));
@@ -177,7 +204,11 @@ function renderCreditAssessment(row) {
         }
         input.id = `report-${field.key}`; input.name = field.key;
         if (field.required) input.required = true;
-        wrapper.append(label, input);
+        if (field.type === 'currency') {
+          const currency = document.createElement('div'); currency.className = 'currency-input-wrap';
+          const prefix = document.createElement('span'); prefix.textContent = 'JMD $';
+          currency.append(prefix,input); wrapper.append(label,currency);
+        } else wrapper.append(label, input);
       }
       grid.append(wrapper);
     }
@@ -201,6 +232,112 @@ function renderCreditAssessment(row) {
   if (dateInput && !dateInput.value) dateInput.value = new Date().toISOString().slice(0, 10);
 }
 
+function renderDesk2Assessment(row) {
+  const root = document.querySelector('#credit-assessment-fields');
+  root.replaceChildren();
+  const heading = document.createElement('header'); heading.className = 'assessment-report-heading';
+  const eyebrow = document.createElement('span'); eyebrow.textContent = 'DESK 2 · REVIEW';
+  const title = document.createElement('h2'); title.textContent = 'Credit and risk assessment';
+  const hint = document.createElement('p'); hint.textContent = 'Fill in the findings as you review. Your draft saves automatically and can be resumed after signing out.';
+  heading.append(eyebrow,title,hint); root.append(heading);
+  const report = row.desk2_assessment || {};
+  for (const sectionData of DESK2_FORM_SECTIONS) {
+    const section = document.createElement('section'); section.className = 'assessment-report-section desk2-quick-section';
+    const title = document.createElement('h3'); title.textContent = sectionData.title; section.append(title);
+    const grid = document.createElement('div'); grid.className = 'assessment-report-grid';
+    for (const field of sectionData.fields) {
+      const wrapper = document.createElement('div');
+      wrapper.className = `assessment-report-field${field.type === 'textarea' || field.type === 'checks' ? ' report-field-wide' : ''}`;
+      if (field.type === 'checks') {
+        const caption = document.createElement('strong'); caption.textContent = field.label; wrapper.append(caption);
+        const options = document.createElement('div'); options.className = 'report-check-options';
+        for (const option of field.options) {
+          const label = document.createElement('label'); const input = document.createElement('input');
+          input.type = 'checkbox'; input.name = field.key; input.value = option;
+          input.checked = Array.isArray(report[field.key]) && report[field.key].includes(option);
+          label.append(input,document.createTextNode(option)); options.append(label);
+        }
+        wrapper.append(options);
+      } else {
+        const label = document.createElement('label'); label.textContent = field.label; label.htmlFor = `desk2-${field.key}`;
+        let input;
+        if (field.type === 'textarea') { input = document.createElement('textarea'); input.rows = 3; }
+        else if (field.type === 'select') {
+          input = document.createElement('select');
+          const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Select when ready'; input.append(blank);
+          for (const option of field.options) { const item = document.createElement('option'); item.value = option; item.textContent = option; input.append(item); }
+        } else { input = document.createElement('input'); input.type = field.type === 'currency' ? 'number' : 'text'; if (input.type === 'number') { input.min = '0'; input.step = '1'; input.inputMode = 'numeric'; } }
+        input.id = `desk2-${field.key}`; input.name = field.key;
+        const saved = report[field.key];
+        if (Array.isArray(saved)) input.value = saved.join(', '); else if (saved !== null && saved !== undefined && !String(saved).startsWith('_')) input.value = String(saved);
+        if (field.type === 'currency') {
+          const currency = document.createElement('div'); currency.className = 'currency-input-wrap';
+          const prefix = document.createElement('span'); prefix.textContent = 'JMD $'; currency.append(prefix,input); wrapper.append(label,currency);
+        } else wrapper.append(label,input);
+      }
+      grid.append(wrapper);
+    }
+    section.append(grid); root.append(section);
+  }
+  root.hidden = false;
+}
+
+function collectDesk2Assessment() {
+  const root = document.querySelector('#credit-assessment-fields');
+  const result = {};
+  for (const section of DESK2_FORM_SECTIONS) for (const field of section.fields) {
+    if (field.type === 'checks') result[field.key] = [...root.querySelectorAll(`input[name="${field.key}"]:checked`)].map(input => input.value);
+    else {
+      const value = root.querySelector(`[name="${field.key}"]`)?.value?.trim() || '';
+      result[field.key] = field.type === 'currency' && value ? Number(value) : (value || null);
+    }
+  }
+  return result;
+}
+
+function hasDesk2AssessmentContent(report) {
+  return Object.entries(report).some(([,value]) => Array.isArray(value) ? value.length > 0 : value !== null && value !== '');
+}
+
+let desk2DraftTimer = null;
+let desk2DraftSaveInProgress = false;
+let desk2DraftSaveQueued = false;
+function scheduleDesk2AssessmentSave() {
+  if (!selectedApplication || !['desk2','admin'].includes(staffRole) || selectedApplication.workflow_stage !== 'desk2_review') return;
+  const status = document.querySelector('#desk2-assessment-save-status');
+  if (status) { status.textContent = 'Saving your Desk 2 draft…'; status.classList.remove('save-error'); }
+  window.clearTimeout(desk2DraftTimer);
+  desk2DraftTimer = window.setTimeout(() => { void saveDesk2AssessmentDraft(); },500);
+}
+
+async function saveDesk2AssessmentDraft({keepalive = false} = {}) {
+  if (!selectedApplication || !['desk2','admin'].includes(staffRole) || selectedApplication.workflow_stage !== 'desk2_review') return;
+  const report = collectDesk2Assessment();
+  if (!hasDesk2AssessmentContent(report)) return;
+  if (desk2DraftSaveInProgress) { desk2DraftSaveQueued = true; return; }
+  desk2DraftSaveInProgress = true;
+  try {
+    const response = await fetch(`${URL}/rest/v1/rpc/save_desk2_assessment_draft`, {
+      method:'POST', keepalive, headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},
+      body:JSON.stringify({p_application_id:selectedApplication.id,p_report:report})
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.message || 'The draft could not be saved. Apply the Desk 2 draft migration in Supabase.');
+    const saved = {...(selectedApplication.desk2_assessment || {}),...report,_draft_saved_at:new Date().toISOString(),_draft_saved_by:currentUserId};
+    selectedApplication.desk2_assessment = saved;
+    const row = applicationRows.find(item => item.id === selectedApplication.id);
+    if (row) row.desk2_assessment = saved;
+    const status = document.querySelector('#desk2-assessment-save-status');
+    if (status) { status.textContent = 'Draft saved securely. You can sign out and resume later.'; status.classList.remove('save-error'); }
+  } catch (error) {
+    const status = document.querySelector('#desk2-assessment-save-status');
+    if (status) { status.textContent = error.message; status.classList.add('save-error'); }
+  } finally {
+    desk2DraftSaveInProgress = false;
+    if (desk2DraftSaveQueued) { desk2DraftSaveQueued = false; void saveDesk2AssessmentDraft({keepalive}); }
+  }
+}
+
 function collectCreditAssessment() {
   const root = document.querySelector('#credit-assessment-fields');
   const report = {};
@@ -222,12 +359,13 @@ function formatCreditAssessment(report) {
   const lines = [];
   for (const section of CREDIT_ASSESSMENT_SECTIONS) {
     const entries = section.fields.filter(field => report[field.key] !== null && report[field.key] !== undefined && report[field.key] !== '')
-      .map(field => `${field.label}: ${Array.isArray(report[field.key]) ? report[field.key].join(', ') || 'None selected' : report[field.key]}`);
+      .map(field => `${field.label}: ${field.type === 'currency' ? assessmentDisplayValue(field,report[field.key]) : Array.isArray(report[field.key]) ? report[field.key].join(', ') || 'None selected' : report[field.key]}`);
     if (entries.length) lines.push(section.title, ...entries, '');
   }
   for (const [key, value] of Object.entries(report)) {
-    if (REPORT_LABELS[key] || value === null || value === undefined || value === '') continue;
-    lines.push(`${extraLabels[key] || key.replaceAll('_',' ')}: ${Array.isArray(value) ? value.join(', ') || 'None selected' : value}`);
+    if (REPORT_LABELS[key] || RETIRED_REPORT_KEYS.has(key) || value === null || value === undefined || value === '') continue;
+    const display = key === 'approved_amount' ? `JMD $${Number(value).toLocaleString('en-JM')}` : Array.isArray(value) ? value.join(', ') || 'None selected' : value;
+    lines.push(`${extraLabels[key] || key.replaceAll('_',' ')}: ${display}`);
   }
   return lines.join('\n').trim();
 }
@@ -775,8 +913,7 @@ async function deleteApplication(row, button) {
   }
 }
 
-const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk2_assessment_notes: 'Desk 2 · Credit assessment notes', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent', whatsapp_document_updates_consent: 'WhatsApp missing-document follow-up consent', whatsapp_document_followup_status: 'WhatsApp follow-up status', whatsapp_document_followup_sent_at: 'WhatsApp follow-up sent', whatsapp_document_followup_error: 'WhatsApp follow-up issue' };
-FIELD_LABELS.desk2_assessment = 'Desk 2 · Credit risk and fraud report';
+const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk2_assessment_notes: 'Desk 2 · Findings', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent', whatsapp_document_updates_consent: 'WhatsApp missing-document follow-up consent', whatsapp_document_followup_status: 'WhatsApp follow-up status', whatsapp_document_followup_sent_at: 'WhatsApp follow-up sent', whatsapp_document_followup_error: 'WhatsApp follow-up issue' };
 const DETAIL_GROUPS = [
   ['Personal details', ['first_name', 'middle_name', 'last_name', 'date_of_birth', 'trn', 'id_type', 'phone', 'other_phone', 'email']],
   ['Home address', ['home_address', 'town', 'parish', 'residence', 'time_at_address']],
@@ -784,7 +921,7 @@ const DETAIL_GROUPS = [
   ['Loan request', ['loan_amount', 'loan_term', 'loan_purpose', 'repayment_route', 'promo_code', 'loan_explanation']],
   ['References', ['family_ref_name', 'family_ref_phone', 'family_ref_relationship', 'family_ref_address', 'other_ref_name', 'other_ref_phone', 'other_ref_relationship', 'other_ref_address']],
   ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent', 'whatsapp_document_updates_consent', 'whatsapp_document_followup_status', 'whatsapp_document_followup_sent_at', 'whatsapp_document_followup_error']],
-  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'desk2_recommended_amount', 'desk2_assessment', 'desk2_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
+  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'desk2_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
 ];
 const WORKFLOW_NOTE_KEYS = ['desk1_notes','desk2_review_notes','desk2_recommendation','desk2_assessment_notes','admin_review_notes','admin_decision','desk2_final_notes','desk3_agreement_notes'];
 
@@ -795,7 +932,6 @@ function fieldValue(row, key) {
   if (key === 'status') return statusLabel(row[key] || 'new');
   if (key === 'workflow_stage') return stageLabel(row[key]);
   if (key === 'assigned_desk') return row[key] === 'admin' ? 'Administrator' : `Desk ${String(row[key] || 'desk1').slice(-1)}`;
-  if (key === 'desk2_assessment') return formatCreditAssessment(row[key]);
   if (['net_pay','loan_amount','desk2_recommended_amount'].includes(key) && row[key] !== null && row[key] !== undefined) return `JMD $${Number(row[key]).toLocaleString('en-JM')}`;
   if (Array.isArray(row[key])) return row[key].join(', ') || 'None selected';
   if (typeof row[key] === 'boolean') return row[key] ? 'Yes' : 'No';
@@ -1105,7 +1241,7 @@ function showDetails(row) {
   const reportPrintButton = document.querySelector('#print-credit-assessment');
   const reportFields = document.querySelector('#credit-assessment-fields');
   const hasSavedAssessment = row.desk2_assessment && typeof row.desk2_assessment === 'object';
-  reportPrintButton.hidden = !hasSavedAssessment && !(['desk2','admin'].includes(staffRole) && row.workflow_stage === 'desk2_review');
+  reportPrintButton.hidden = true;
   reportPrintButton.onclick = () => {
     const isDraft = ['desk2','admin'].includes(staffRole) && !reportFields.hidden;
     printCreditAssessment(row, isDraft ? collectCreditAssessment() : (row.desk2_assessment || {}), isDraft);
@@ -1167,7 +1303,6 @@ function printApplication(row) {
     const h2 = document.createElement('h2'); h2.textContent = 'Uploaded documents'; uploads.append(h2);
     const list = document.createElement('p'); list.textContent = row.uploaded_documents.map(file => [file.document_type, file.name].filter(Boolean).join(' — ')).join('; '); uploads.append(list); sheet.append(uploads);
   }
-  if (row.desk2_assessment && typeof row.desk2_assessment === 'object') appendCreditAssessmentPrint(sheet, row, row.desk2_assessment);
   const declaration = document.createElement('section'); declaration.className = 'print-declaration';
   const declarationHeading = document.createElement('h2'); declarationHeading.textContent = 'Applicant declaration';
   const declarationText = document.createElement('p'); declarationText.textContent = 'I confirm the information provided is accurate and agree to the Terms and Conditions and Privacy Policy.';
@@ -1210,12 +1345,71 @@ function ensureAssigneeControl(id, labelText, anchor, before = false) {
 
 function populateAssigneeSelect(select, role, selectedId = '') {
   const staff = staffDirectory.filter(user => user.role === role);
-  select.replaceChildren(new Option('Choose a staff member', ''));
+  select.replaceChildren(new Option('Send to the desk queue', ''));
   for (const user of staff) {
     const label = `${user.desk_label || 'Administrator'} · ${user.staff_email || 'Staff member'}`;
     select.add(new Option(label, user.user_id, false, user.user_id === selectedId));
   }
 }
+
+let workflowDraftTimer = null;
+function workflowDraftKey(row = selectedApplication, stage = row?.workflow_stage) {
+  if (!row?.id || !currentUserId) return null;
+  return `kemlan_workflow_draft_${currentUserId}_${row.id}_${stage || 'desk1_intake'}`;
+}
+function workflowDraftControls() {
+  return [
+    ...document.querySelector('#workflow-card').querySelectorAll('input,select,textarea'),
+    ...document.querySelector('#credit-assessment-fields').querySelectorAll('input,select,textarea'),
+    ...document.querySelector('#admin-status-card').querySelectorAll('input,select,textarea')
+  ].filter(input=>input.type!=='file'&&!input.disabled);
+}
+function persistWorkflowDraft() {
+  const key = workflowDraftKey();
+  if (!key) return;
+  window.clearTimeout(workflowDraftTimer);
+  workflowDraftTimer = window.setTimeout(() => {
+    try {
+      const values = {};
+      for (const input of workflowDraftControls()) {
+        const name = input.name || input.id;
+        if (!name || input.type === 'file' || ['submit','button'].includes(input.type)) continue;
+        if (input.type === 'checkbox' || input.type === 'radio') {
+          if (!values[name]) values[name] = [];
+          if (input.checked) values[name].push(input.value);
+        } else values[name] = input.value;
+      }
+      sessionStorage.setItem(key,JSON.stringify({values,savedAt:Date.now()}));
+      const status = document.querySelector('#workflow-draft-status');
+      if (status) status.textContent = 'Draft saved automatically in this browser session.';
+    } catch {
+      const status = document.querySelector('#workflow-draft-status');
+      if (status) status.textContent = 'Autosave is unavailable in this browser. Keep this application open while you work.';
+    }
+  },350);
+}
+function restoreWorkflowDraft(row,stage) {
+  const key = workflowDraftKey(row,stage);
+  if (!key) return;
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(key) || 'null');
+    if (!draft?.values || Date.now()-Number(draft.savedAt || 0)>7*24*60*60*1000) { sessionStorage.removeItem(key); return; }
+    for (const input of workflowDraftControls()) {
+      const name = input.name || input.id;
+      if (!name || input.type === 'file' || !(name in draft.values)) continue;
+      if (input.type === 'checkbox' || input.type === 'radio') input.checked = (draft.values[name] || []).includes(input.value);
+      else input.value = draft.values[name];
+    }
+    const status = document.querySelector('#workflow-draft-status');
+    if (status) status.textContent = 'Your saved draft has been restored from this browser session.';
+  } catch { sessionStorage.removeItem(key); }
+}
+function clearWorkflowDraft(row,stage) {
+  const key = workflowDraftKey(row,stage);
+  if (key) sessionStorage.removeItem(key);
+}
+detailsModal.addEventListener('input',persistWorkflowDraft);
+detailsModal.addEventListener('change',persistWorkflowDraft);
 
 function configureWorkflow(row) {
   const card = document.querySelector('#workflow-card');
@@ -1251,7 +1445,7 @@ function configureWorkflow(row) {
   }
   claimButton.hidden = !availableForDesk || !unassigned;
   const workerInputs = [...card.querySelectorAll('textarea,select,input,button')].filter(element => element !== claimButton && element.id !== 'workflow-error');
-  workerInputs.forEach(element => { if (isDeskWorker && unassigned && availableForDesk) element.disabled = true; else if (element.id !== 'reject-application') element.disabled = false; });
+  workerInputs.forEach(element => { if (element.id !== 'reject-application') element.disabled = false; });
   document.querySelector('#admin-status-card').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
   const routeCard = document.querySelector('#admin-route-card');
   routeCard.hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
@@ -1274,34 +1468,35 @@ function configureWorkflow(row) {
   rejectButton.textContent = 'Reject application';
   const config = {
     desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
-    desk2_review: ['Desk 2 · Credit risk and fraud report', 'Review Desk 1’s notes, double-check all required documents, and complete the attached underwriting report. Your findings and recommendation go directly to Admin.', 'Submit report to Admin', 'report'],
-    admin: ['Admin · Final decision', 'Review Desk 1 and Desk 2’s notes and assessment before recording the management decision. Approved applications go to Desk 3 for agreement and disbursement.', 'Send decision to Desk 3', 'decision'],
-    desk3_agreement: ['Desk 3 · Agreement and disbursement', 'Prepare the agreement, record the disbursement details, and mark the loan disbursed when funds are released.', 'Mark loan as disbursed', null]
+    desk2_review: ['Desk 2 review', 'Review the application and Desk 1’s notes. Add optional findings or a recommendation, then send it to Admin. No document checklist or report is required to transfer.', 'Send to Admin', 'review'],
+    admin: ['Admin · Final decision', 'Review the application and desk notes, then record the final decision. Approved applications can go to Desk 3 for agreement and disbursement.', 'Save admin decision', 'decision'],
+    desk3_agreement: ['Desk 3 · Agreement and disbursement', 'Record agreement or disbursement details if available. You can mark the loan disbursed without entering notes.', 'Mark loan as disbursed', null]
   };
   const stageKey = ({ desk1_intake:'desk1', desk2_review:'desk2_review', admin_review:'admin', desk3_agreement:'desk3_agreement' })[stage];
   const key = staffRole === 'admin' ? stageKey : staffRole === 'desk2' ? stage : staffRole === 'desk3' ? stage : staffRole;
   const entry = config[key];
   if (!eligible || !entry) return;
-  const isReport = ['desk2','admin'].includes(staffRole) && stage === 'desk2_review';
-  const isAdminDecisionWithReport = staffRole === 'admin' && stage === 'admin_review' && Boolean(row.desk2_assessment);
-  const reportFields = document.querySelector('#credit-assessment-fields');
-  reportFields.hidden = !isReport;
-  document.querySelector('#print-credit-assessment').hidden = !row.desk2_assessment && !isReport;
-  if (isReport) renderCreditAssessment(row);
+  document.querySelector('#credit-assessment-fields').hidden = true;
+  document.querySelector('#print-credit-assessment').hidden = true;
+  document.querySelector('#workflow-card').classList.toggle('workflow-card-desk2',stage === 'desk2_review');
   document.querySelector('#workflow-title').textContent = entry[0];
   const missing = missingRequiredDocuments(row);
   document.querySelector('#workflow-help').textContent = staffRole === 'admin' && missing.length
     ? `${entry[1]} Missing documents remain marked Incomplete, but do not block a transfer: ${missing.join(', ')}.`
     : entry[1];
   const stageRole = ({ desk1_intake:'desk1', desk2_review:'desk2', desk3_agreement:'desk3' })[stage] || 'admin';
-  document.querySelector('label[for="workflow-notes"]').textContent = stage === 'desk3_agreement' ? 'Agreement and disbursement notes' : 'Review notes';
-  document.querySelector('#workflow-notes').placeholder = isReport ? 'Optional additional notes for Admin.' : stageRole === 'desk1' ? 'Confirm documents are complete and legible. Record any missing, unclear, or inconsistent information.' : stageRole === 'desk2' ? 'Record risk assessment, affordability findings, document double-checks, and public-source URLs.' : stageRole === 'desk3' ? 'Record the agreement reference, repayment terms, disbursement date, and payment reference.' : 'Record your final decision and any conditions.';
-  document.querySelector('#workflow-notes').value = row[({ desk1:'desk1_notes', desk2_review:'desk2_review_notes', desk2_assessment:'desk2_assessment_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3_agreement:'desk3_agreement_notes' })[key]] || '';
+  const notesLabel = document.querySelector('#workflow-notes-label');
+  const notesInput = document.querySelector('#workflow-notes');
+  notesLabel.hidden = false;
+  notesInput.hidden = false;
+  notesLabel.textContent = stage === 'desk2_review' ? 'Desk 2 findings (optional)' : stage === 'desk3_agreement' ? 'Disbursement notes (optional)' : stage === 'desk1_intake' ? 'Intake notes (optional)' : 'Decision note';
+  notesInput.placeholder = stageRole === 'desk1' ? 'Add any useful intake details. This is optional.' : stageRole === 'desk2' ? 'Add any findings for Admin. This is optional.' : stageRole === 'desk3' ? 'Add agreement or disbursement details if available. This is optional.' : 'Add any decision context.';
+  notesInput.value = row[({ desk1:'desk1_notes', desk2_review:'desk2_assessment_notes', desk2_assessment:'desk2_assessment_notes', admin:'admin_review_notes', desk2_final:'desk2_final_notes', desk3_agreement:'desk3_agreement_notes' })[key]] || '';
   document.querySelector('#advance-workflow').textContent = entry[2];
   document.querySelector('#advance-workflow').disabled = false;
   const handoffRole = stage === 'desk1_intake' ? 'desk2' : stage === 'desk2_review' ? 'admin' : staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(document.querySelector('#workflow-choice').value) ? 'desk3' : null;
   const handoffAnchor = document.querySelector('#advance-workflow');
-  const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'desk2' ? 'Send to Desk 2 employee' : handoffRole === 'admin' ? 'Send findings to administrator' : 'Send approved application to Desk 3 employee', handoffAnchor, true);
+  const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'desk2' ? 'Assign to a Desk 2 employee (optional)' : handoffRole === 'admin' ? 'Assign to an administrator (optional)' : 'Assign to a Desk 3 employee (optional)', handoffAnchor, true);
   const handoffField = document.querySelector('#workflow-assignee-field');
   handoffField.hidden = !handoffRole;
   if (handoffRole) populateAssigneeSelect(handoffSelect, handoffRole, '');
@@ -1309,6 +1504,7 @@ function configureWorkflow(row) {
   const choiceLabel = document.querySelector('#workflow-choice-label');
   const amountLabel = document.querySelector('#workflow-amount-label');
   const amountInput = document.querySelector('#workflow-amount');
+  const amountWrap = document.querySelector('#workflow-amount-wrap');
   const termLabel = document.querySelector('#workflow-term-label');
   const termInput = document.querySelector('#workflow-term');
   const hasChoice = stage === 'desk2_review' || entry[3] === 'decision';
@@ -1316,19 +1512,20 @@ function configureWorkflow(row) {
   choice.innerHTML = '';
   if (stage === 'desk2_review') {
     choiceLabel.textContent = 'Affordability recommendation';
-    choice.innerHTML = '<option value="">Choose recommendation</option><option value="approve">Recommend approval</option><option value="decline">Recommend decline</option><option value="review">Refer to Admin</option>';
+    choice.innerHTML = '<option value="">Optional recommendation</option><option value="approve">Recommend approval</option><option value="decline">Recommend decline</option><option value="review">Refer to Admin</option>';
   }
   if (entry[3] === 'decision') {
     choiceLabel.textContent = 'Administrative decision';
     choice.innerHTML = '<option value="">Choose decision</option><option value="approve">Approve</option><option value="approve_with_conditions">Approve with conditions</option><option value="reject">Decline application</option><option value="fraud">Mark as fraud</option><option value="cancel">Cancel application</option>';
   }
-  amountLabel.hidden = !isAdminDecisionWithReport;
-  amountInput.hidden = !isAdminDecisionWithReport;
-  amountLabel.textContent = isAdminDecisionWithReport ? 'Management approved amount (JMD)' : 'Recommended loan amount (JMD)';
+  amountLabel.hidden = true;
+  amountWrap.hidden = true;
+  amountLabel.textContent = 'Recommended loan amount (JMD)';
   amountInput.max = String(row.loan_amount || '');
-  amountInput.value = isAdminDecisionWithReport ? (row.desk2_assessment.approved_amount || row.desk2_assessment.maximum_recommended_loan_amount || row.desk2_recommended_amount || '') : '';
-  termLabel.hidden = !isAdminDecisionWithReport; termInput.hidden = !isAdminDecisionWithReport;
+  amountInput.value = '';
+  termLabel.hidden = true; termInput.hidden = true;
   termInput.value = row.desk2_assessment?.approved_term || row.desk2_assessment?.recommended_term || '';
+  restoreWorkflowDraft(row,stage);
 }
 
 document.querySelector('#admin-route-desk').addEventListener('change', event => {
@@ -1344,7 +1541,7 @@ document.querySelector('#workflow-choice').addEventListener('change', event => {
   const stage = selectedApplication?.workflow_stage || 'desk1_intake';
   const targetRole = stage === 'desk2_review' ? 'admin' : stage === 'admin_review' && ['approve','approve_with_conditions'].includes(event.target.value) ? 'desk3' : null;
   field.hidden = !targetRole;
-  field.querySelector('span').textContent = targetRole === 'admin' ? 'Send findings to administrator' : 'Send approved application to Desk 3 employee';
+  field.querySelector('span').textContent = targetRole === 'admin' ? 'Assign to an Admin (optional)' : 'Assign to a Desk 3 employee (optional)';
   if (targetRole) populateAssigneeSelect(document.querySelector('#workflow-assignee'), targetRole, '');
 });
 
@@ -1353,13 +1550,7 @@ document.querySelector('#admin-route-application').addEventListener('click', asy
   const button = event.currentTarget;
   const result = document.querySelector('#admin-route-result');
   const desk = document.querySelector('#admin-route-desk').value;
-  const routeAssignee = document.querySelector('#admin-route-assignee')?.value;
-  if (!routeAssignee) {
-    result.textContent = 'Choose a staff member on the selected desk.';
-    result.hidden = false;
-    result.classList.add('error');
-    return;
-  }
+  const routeAssignee = document.querySelector('#admin-route-assignee')?.value || null;
   button.disabled = true;
   result.hidden = true;
   try {
@@ -1370,8 +1561,9 @@ document.querySelector('#admin-route-application').addEventListener('click', asy
     });
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.message || 'Could not reassign this application. Apply the admin routing migration in Supabase, then try again.');
-    const recipient = staffDirectory.find(user => user.user_id === routeAssignee);
-    result.textContent = `Application assigned to ${recipient?.desk_label || 'Administrator'}${recipient?.staff_email ? ` (${recipient.staff_email})` : ''}. Its status was not changed.`;
+    const recipient = routeAssignee ? staffDirectory.find(user => user.user_id === routeAssignee) : null;
+    const deskNames = {desk1:'Desk 1 team',desk2:'Desk 2 team',desk3:'Desk 3 team',admin:'Admin team'};
+    result.textContent = `Application sent to ${recipient ? `${recipient.desk_label || 'staff member'}${recipient.staff_email ? ` (${recipient.staff_email})` : ''}` : deskNames[desk]}. Its status was not changed.`;
     result.hidden = false;
     await loadApplications();
     selectedApplication = applicationRows.find(row => row.id === selectedApplication.id) || selectedApplication;
@@ -1387,47 +1579,39 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   if (!selectedApplication) return;
   const button = event.currentTarget;
   const error = document.querySelector('#workflow-error'); error.hidden = true;
-  const notes = document.querySelector('#workflow-notes').value;
+  const notes = document.querySelector('#workflow-notes').value.trim();
   const selected = document.querySelector('#workflow-choice').value;
   const stage = selectedApplication.workflow_stage || 'desk1_intake';
-  const amountInput = document.querySelector('#workflow-amount');
-  let report = ['desk2','admin'].includes(staffRole) && stage === 'desk2_review' ? collectCreditAssessment() : null;
-  if (report && (!report.analyst_report || !report.recommendation || report.certification_confirmed !== 'Yes')) {
-    error.textContent = 'Complete the analyst report, choose a recommendation, and confirm the analyst certification.'; error.hidden = false; return;
-  }
-  const reportRecommendation = report?.recommendation;
-  const desk2Recommendation = reportRecommendation === 'approve' || reportRecommendation === 'approve_with_conditions' ? 'approve' : reportRecommendation === 'decline' ? 'decline' : 'review';
-  const recommendedAmount = report && desk2Recommendation === 'approve' ? Number(report.maximum_recommended_loan_amount) : null;
-  if (report && desk2Recommendation === 'approve' && (!recommendedAmount || recommendedAmount < 1 || recommendedAmount > Number(selectedApplication.loan_amount))) {
-    error.textContent = `Enter a maximum recommended amount between JMD $1 and the requested JMD $${Number(selectedApplication.loan_amount).toLocaleString('en-JM')}.`;
-    error.hidden = false; return;
-  }
-  if (staffRole === 'admin' && selectedApplication.desk2_assessment && ['approve','approve_with_conditions'].includes(selected)) {
-    const approvedAmount = Number(amountInput.value);
-    const approvedTerm = document.querySelector('#workflow-term').value.trim();
-    if (!approvedAmount || approvedAmount < 1 || approvedAmount > Number(selectedApplication.loan_amount) || !approvedTerm) {
-      error.textContent = 'Enter an approved loan amount within the requested amount and the approved term.'; error.hidden = false; return;
-    }
-    report = { ...selectedApplication.desk2_assessment, management_decision: selected, approved_amount: approvedAmount, approved_term: approvedTerm };
-  }
-  const reportNotes = report?.analyst_report || '';
-  const handoffRole = stage === 'desk1_intake' ? 'desk2' : stage === 'desk2_review' ? 'admin' : staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(selected) ? 'desk3' : null;
   const assigneeSelect = document.querySelector('#workflow-assignee');
-  const assignedTo = handoffRole ? assigneeSelect?.value : null;
-  if (handoffRole && !assignedTo) { error.textContent = `Choose the ${handoffRole === 'admin' ? 'administrator' : `Desk ${handoffRole.slice(-1)} employee`} who will receive this application.`; error.hidden = false; return; }
-  const body = { p_application_id: selectedApplication.id, p_notes: notes || reportNotes, p_recommendation: report ? desk2Recommendation : null, p_recommended_amount: recommendedAmount, p_decision: staffRole === 'admin' ? selected : null, p_report: report, p_assigned_to: assignedTo || null };
+  const assignedTo = assigneeSelect?.value || null;
+  let rpc;
+  let rpcBody;
+  if (stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole)) {
+    rpc = 'transfer_desk1_application_to_desk2';
+    rpcBody = { p_application_id:selectedApplication.id,p_notes:notes || null,p_assigned_to:assignedTo };
+  } else if (stage === 'desk2_review' && ['desk2','admin'].includes(staffRole)) {
+    rpc = 'submit_desk2_application_to_admin';
+    rpcBody = { p_application_id:selectedApplication.id,p_notes:notes || null,p_recommendation:selected || null,p_assigned_to:assignedTo };
+  } else if (stage === 'admin_review' && staffRole === 'admin') {
+    if (!selected) { error.textContent = 'Choose an admin decision, or use “Send to a desk” to route the application without changing its status.'; error.hidden = false; return; }
+    rpc = 'admin_decide_application';
+    rpcBody = { p_application_id:selectedApplication.id,p_decision:selected,p_notes:notes || null,p_assigned_to:assignedTo };
+  } else if (stage === 'desk3_agreement' && ['desk3','admin'].includes(staffRole)) {
+    rpc = 'mark_application_disbursed';
+    rpcBody = { p_application_id:selectedApplication.id,p_notes:notes || null };
+  } else {
+    error.textContent = 'This application is not at a workflow stage you can update. Use Admin → Send to a desk to reassign it.';
+    error.hidden = false;
+    return;
+  }
   button.disabled = true;
   try {
-    const desk1Handoff = stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole);
-    const rpc = desk1Handoff ? 'transfer_desk1_application_to_desk2' : 'advance_application';
-    const rpcBody = desk1Handoff
-      ? { p_application_id:selectedApplication.id, p_notes:notes, p_assigned_to:assignedTo }
-      : body;
     const response = await fetch(`${URL}/rest/v1/rpc/${rpc}`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(rpcBody) });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error([result.message,result.details,result.hint].filter(Boolean).join(' · ') || 'Could not transfer this application. Apply the latest Desk 1 handoff migration in Supabase, then try again.');
-    if (staffRole === 'admin' && selected === 'reject') await sendRejectionEmailIfNeeded(selectedApplication.id, 'rejected');
-    if (staffRole === 'admin' && selected === 'fraud') await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'fraud');
+    if (!response.ok) throw new Error([result.message,result.details,result.hint].filter(Boolean).join(' · ') || 'Could not update this application. Check the latest desk workflow migration in Supabase.');
+    if (rpc === 'admin_decide_application' && selected === 'reject') await sendRejectionEmailIfNeeded(selectedApplication.id, 'rejected');
+    if (rpc === 'admin_decide_application' && selected === 'fraud') await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'fraud');
+    clearWorkflowDraft(selectedApplication,stage);
     await loadApplications();
     detailsModal.close();
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
@@ -1475,6 +1659,7 @@ document.querySelector('#save-detail-status').addEventListener('click', async ev
     selectedApplication.status = value;
     await sendRejectionEmailIfNeeded(selectedApplication.id, value);
     await sendAutomaticStatusEmailIfNeeded(selectedApplication.id, value);
+    clearWorkflowDraft(selectedApplication,applicationWorkflowStage(selectedApplication));
     await loadApplications();
     showDetails(selectedApplication);
   } catch (error) { showError(error.message); }

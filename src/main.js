@@ -15,6 +15,51 @@ const SOURCE_PARAMS = new URLSearchParams(window.location.search);
 const APPLICATION_SOURCE = [SOURCE_PARAMS.get('source'), SOURCE_PARAMS.get('utm_source')]
   .some(value => value?.toLowerCase() === 'qr') ? 'qr' : 'website';
 let currentStep = 0;
+const PUBLIC_DRAFT_KEY = 'kemlan_public_application_draft_v1';
+const draftStatus = document.querySelector('#application-draft-status');
+let publicDraftTimer = null;
+
+function savePublicDraft() {
+  window.clearTimeout(publicDraftTimer);
+  publicDraftTimer = window.setTimeout(() => {
+    try {
+      const values = {};
+      for (const input of FORM.elements) {
+        if (!input.name || input.type === 'file' || ['submit','button'].includes(input.type)) continue;
+        if (input.type === 'checkbox' || input.type === 'radio') {
+          if (!values[input.name]) values[input.name] = [];
+          if (input.checked) values[input.name].push(input.value);
+        } else values[input.name] = input.value;
+      }
+      sessionStorage.setItem(PUBLIC_DRAFT_KEY, JSON.stringify({ values, currentStep, savedAt:Date.now() }));
+      if (draftStatus) draftStatus.textContent = 'Draft saved in this browser tab. Selected files need to be chosen again if you return later.';
+    } catch {
+      if (draftStatus) draftStatus.textContent = 'Autosave is unavailable in this browser. Keep this page open until you submit.';
+    }
+  }, 350);
+}
+
+function restorePublicDraft() {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(PUBLIC_DRAFT_KEY) || 'null');
+    if (!draft?.values || Date.now() - Number(draft.savedAt || 0) > 7 * 24 * 60 * 60 * 1000) {
+      sessionStorage.removeItem(PUBLIC_DRAFT_KEY);
+      return;
+    }
+    currentStep = Math.max(0,Math.min(STEPS.length - 1,Number(draft.currentStep) || 0));
+    for (const input of FORM.elements) {
+      if (!input.name || input.type === 'file' || !(input.name in draft.values)) continue;
+      if (input.type === 'checkbox' || input.type === 'radio') input.checked = (draft.values[input.name] || []).includes(input.value);
+      else input.value = draft.values[input.name];
+    }
+    if (draftStatus) draftStatus.textContent = 'Your saved draft has been restored in this browser tab. Selected files need to be chosen again.';
+  } catch {
+    sessionStorage.removeItem(PUBLIC_DRAFT_KEY);
+  }
+}
+
+FORM.addEventListener('input', savePublicDraft);
+FORM.addEventListener('change', savePublicDraft);
 
 function updateStep() {
   STEPS.forEach((step, i) => step.classList.toggle('active', i === currentStep));
@@ -43,9 +88,10 @@ NEXT.addEventListener('click', () => {
   if (!validateStep()) return;
   currentStep = Math.min(currentStep + 1, STEPS.length - 1);
   updateStep();
+  savePublicDraft();
   document.querySelector('#application').scrollIntoView({ behavior: 'smooth', block: 'start' });
 });
-BACK.addEventListener('click', () => { currentStep = Math.max(currentStep - 1, 0); updateStep(); });
+BACK.addEventListener('click', () => { currentStep = Math.max(currentStep - 1, 0); updateStep(); savePublicDraft(); });
 
 function selectedFiles() {
   const files = UPLOAD_INPUTS.flatMap(input => [...input.files].map(file => ({ file, documentType: input.closest('.document-upload').dataset.documentType })));
@@ -157,6 +203,7 @@ FORM.addEventListener('submit', async event => {
       documentMessage.textContent = `Your application is submitted and marked incomplete until these required files are received: ${missingTypes.join(', ')}. ${followupText}${uploadNote}`;
     }
     FORM.hidden = true;
+    sessionStorage.removeItem(PUBLIC_DRAFT_KEY);
     document.querySelector('#success-panel').hidden = false;
   } catch (error) {
     ERROR.textContent = error instanceof TypeError
@@ -169,6 +216,7 @@ FORM.addEventListener('submit', async event => {
 });
 
 document.querySelector('#new-application').addEventListener('click', () => {
+  sessionStorage.removeItem(PUBLIC_DRAFT_KEY);
   FORM.reset(); FORM.hidden = false; document.querySelector('#success-panel').hidden = true; document.querySelector('#success-document-message').hidden = true;
   UPLOAD_LIST.textContent = '';
   currentStep = 0; SEND.disabled = false; SEND.innerHTML = 'Submit application <span>→</span>'; updateStep();
@@ -182,6 +230,7 @@ trn.addEventListener('input', () => {
 const dob = FORM.elements.date_of_birth;
 const adultCutoff = new Date(); adultCutoff.setFullYear(adultCutoff.getFullYear() - 18);
 dob.max = adultCutoff.toISOString().slice(0, 10);
+restorePublicDraft();
 updateStep();
 
 const offer = document.querySelector('#qr-offer');

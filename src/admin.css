@@ -355,6 +355,16 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .document-check-button{background:#eaf4f5}
 @media(max-width:640px){.required-document-list{grid-template-columns:1fr}.document-checklist{padding:15px}}
 .workflow-card input[type=number]{width:100%;min-height:46px;margin-top:6px;border:1px solid var(--admin-line);border-radius:10px;background:#fff;color:var(--admin-ink);font:inherit;padding:11px 13px}
+.workflow-card-desk2{padding:20px;border-color:#cfe2e8;background:linear-gradient(155deg,#f3fafb 0%,#fff 42%);box-shadow:0 8px 24px #0b55700d}
+.workflow-card-desk2 h3{margin-bottom:8px;color:#123b4f;font-size:19px}
+.workflow-card-desk2 #workflow-help{margin:0 0 16px;padding:11px 12px;border-radius:10px;background:#e9f3f6;color:#496875;font-size:13px;line-height:1.55}
+.workflow-card-desk2 #workflow-notes-label{margin-top:14px;color:#164c63;font-size:13px}
+.workflow-card-desk2 #workflow-notes{min-height:104px;background:#fff;line-height:1.5}
+.workflow-card-desk2 #workflow-draft-status{margin:7px 0 2px;font-size:12px}
+.workflow-card-desk2 #workflow-choice-label{margin-top:16px}
+.workflow-card-desk2 #advance-workflow{min-height:48px;margin-top:18px;box-shadow:0 5px 14px #075b7e20}
+.workflow-card-desk2 #workflow-assignee-field{padding:12px;border:1px solid #e2ecef;border-radius:10px;background:#f8fbfc}
+.workflow-card-desk2 #workflow-error{margin:12px 0 0;padding:10px 12px;border-radius:9px;background:#fff3f1}
 .assignee-field{display:block;margin:14px 0 6px;color:var(--admin-ink);font-size:14px;font-weight:700}.assignee-field select{display:block;width:100%;min-height:46px;margin-top:6px;border:1px solid var(--admin-line);border-radius:10px;background:#fff;color:var(--admin-ink);font:inherit;padding:10px 12px}.desk-owner-badge{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#e8f3fb;color:#075b7e;font-size:12px;font-weight:750;white-space:nowrap}.desk-owner-badge.is-unassigned{background:#f0f2f4;color:#667781}.table-card td .desk-owner-badge+small{max-width:180px;overflow-wrap:anywhere}.claim-application{width:100%;margin:0 0 8px}.table-card table{min-width:1220px}
 .status-disbursed{background:#e2f5eb;color:#14754a}
 .status-deleted{background:#e8e9ed;color:#525866}
@@ -421,3 +431,8 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .desk-transfer-toast{position:fixed;z-index:100;right:22px;bottom:22px;max-width:min(390px,calc(100vw - 32px));padding:15px 18px;border:1px solid #b8e7e2;border-radius:14px;background:#fff;color:#17384c;font-weight:700;box-shadow:0 14px 40px #122b3b35;opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .2s,transform .2s}
 .desk-transfer-toast.is-visible{opacity:1;transform:translateY(0)}
 @media(max-width:580px){.transfer-notifications-toggle{width:40px;height:40px}.transfer-notifications-panel{position:fixed;top:auto;right:12px;bottom:12px;width:calc(100vw - 24px);max-height:70vh}}
+.currency-input-wrap{display:flex;align-items:center;min-height:46px;overflow:hidden;border:1px solid #d5e1e6;border-radius:10px;background:#fff}
+.currency-input-wrap:focus-within{outline:3px solid #0b8f9622;border-color:#0b8f96}
+.currency-input-wrap>span{padding:0 0 0 12px;color:#607988;font-size:13px;font-weight:800;white-space:nowrap}
+.currency-input-wrap>input{min-width:0;flex:1;border:0!important;outline:0!important;box-shadow:none!important}
+.workflow-draft-status{margin:7px 0 0;color:#607988;font-size:12px;line-height:1.4}
