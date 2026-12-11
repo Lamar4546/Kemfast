@@ -222,27 +222,32 @@ body.admin-signed-in>.admin-main{width:100%;max-width:none;margin:0;padding:0}
 .dashboard-rail{gap:12px}
 @media(min-width:1051px){
   .applications-layout{grid-template-columns:minmax(0,1fr) minmax(260px,285px)}
-  .applications-column .table-card table{width:100%;min-width:0;table-layout:fixed}
-  .applications-column .table-card th,.applications-column .table-card td{white-space:normal;overflow-wrap:anywhere}
-  .applications-column .table-card th:nth-child(1),.applications-column .table-card td:nth-child(1){width:7%}
-  .applications-column .table-card th:nth-child(2),.applications-column .table-card td:nth-child(2){width:13%}
-  .applications-column .table-card th:nth-child(3),.applications-column .table-card td:nth-child(3){width:13%}
-  .applications-column .table-card th:nth-child(4),.applications-column .table-card td:nth-child(4){width:12%}
-  .applications-column .table-card th:nth-child(5),.applications-column .table-card td:nth-child(5){width:7%}
-  .applications-column .table-card th:nth-child(6),.applications-column .table-card td:nth-child(6){width:9%}
-  .applications-column .table-card th:nth-child(7),.applications-column .table-card td:nth-child(7){width:11%}
-  .applications-column .table-card th:nth-child(8),.applications-column .table-card td:nth-child(8){width:9%}
-  .applications-column .table-card th:nth-child(9),.applications-column .table-card td:nth-child(9){width:8%}
-  .applications-column .table-card th:nth-child(10),.applications-column .table-card td:nth-child(10){width:11%}
-  .applications-column .table-card td:last-child{white-space:normal}
-  .applications-column .status-select{width:100%;min-width:0;padding-inline:5px;font-size:11px}
+  .applications-column .table-card table{min-width:1160px;table-layout:auto}
+}
+@media(min-width:1051px){
+  .view-dashboard .applications-column .table-card table{width:100%;min-width:0;table-layout:fixed}
+  .view-dashboard .applications-column .table-card th,.view-dashboard .applications-column .table-card td{white-space:normal;overflow-wrap:anywhere}
+  .view-dashboard .applications-column .table-card th:nth-child(1),.view-dashboard .applications-column .table-card td:nth-child(1),.view-dashboard .applications-column .table-card th:nth-child(7),.view-dashboard .applications-column .table-card td:nth-child(7),.view-dashboard .applications-column .table-card th:nth-child(8),.view-dashboard .applications-column .table-card td:nth-child(8){display:none}
+  .view-dashboard .applications-column .table-card th:nth-child(2),.view-dashboard .applications-column .table-card td:nth-child(2){width:18%}
+  .view-dashboard .applications-column .table-card th:nth-child(3),.view-dashboard .applications-column .table-card td:nth-child(3){width:18%}
+  .view-dashboard .applications-column .table-card th:nth-child(4),.view-dashboard .applications-column .table-card td:nth-child(4){width:18%}
+  .view-dashboard .applications-column .table-card th:nth-child(5),.view-dashboard .applications-column .table-card td:nth-child(5){width:9%}
+  .view-dashboard .applications-column .table-card th:nth-child(6),.view-dashboard .applications-column .table-card td:nth-child(6){width:13%}
+  .view-dashboard .applications-column .table-card th:nth-child(9),.view-dashboard .applications-column .table-card td:nth-child(9){width:12%}
+  .view-dashboard .applications-column .table-card th:nth-child(10),.view-dashboard .applications-column .table-card td:nth-child(10){width:12%}
+  .view-dashboard .applications-column .table-card td:last-child{white-space:nowrap}
+  .view-dashboard .applications-column .workflow-stage-label{white-space:nowrap}
+  .view-dashboard .applications-column .status-select{width:100%;min-width:0;padding-inline:5px;font-size:11px}
 }
 @media(max-width:1050px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:480px){.stats{grid-template-columns:1fr}}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.view-dashboard .applications-column .table-card table{min-width:780px;table-layout:fixed}.view-dashboard .applications-column .table-card th,.view-dashboard .applications-column .table-card td{white-space:normal;overflow-wrap:anywhere}.view-dashboard .applications-column .table-card th:nth-child(1),.view-dashboard .applications-column .table-card td:nth-child(1),.view-dashboard .applications-column .table-card th:nth-child(7),.view-dashboard .applications-column .table-card td:nth-child(7),.view-dashboard .applications-column .table-card th:nth-child(8),.view-dashboard .applications-column .table-card td:nth-child(8){display:none}}
 @media(max-width:1500px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.applications-layout{grid-template-columns:minmax(0,1fr) 275px}.applications-column .application-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.applications-column .application-filters .search-field{grid-column:1/-1}}
 @media(max-width:1050px){.applications-layout{grid-template-columns:1fr}.dashboard-rail{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.dashboard-rail .quick-actions{grid-column:1/-1}}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.applications-layout{gap:13px}.dashboard-rail{grid-template-columns:1fr}.dashboard-rail .quick-actions{grid-column:auto}.applications-column .application-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.applications-column .application-filters .search-field{grid-column:1/-1}.applications-column .application-filters .filter-button,.applications-column .application-filters .clear-button{width:100%}}
+
+/* The dashboard preview uses fewer columns than the full application lists. */
+@media(min-width:701px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:1050px) and (min-width:701px){.view-dashboard .applications-column .table-card table{min-width:960px;table-layout:fixed}.view-dashboard .applications-column .table-card th:nth-child(1),.view-dashboard .applications-column .table-card td:nth-child(1),.view-dashboard .applications-column .table-card th:nth-child(7),.view-dashboard .applications-column .table-card td:nth-child(7),.view-dashboard .applications-column .table-card th:nth-child(8),.view-dashboard .applications-column .table-card td:nth-child(8){display:none}}
 @media(max-width:480px){.stat-card span{max-width:calc(100% - 36px);font-size:9px}.applications-column .table-card table{min-width:1120px}.dashboard-rail{gap:10px}}
 
 /* Application review tools based on the supplied dashboard reference. */
@@ -493,3 +498,5 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .sidebar-collapsed .sidebar-nav button{justify-content:center;min-height:48px;padding:0 8px;border-left:0;border-radius:9px;text-align:center;font-size:17px}
 .sidebar-collapsed .sidebar-nav button .nav-notification{position:absolute;top:3px;right:3px;min-width:17px;height:17px;padding:0 4px;font-size:9px}
 @media(max-width:820px){.sidebar-top{min-height:42px;padding:0 13px 8px}.sidebar-top .sidebar-brand{flex:0 1 auto}.sidebar-collapse-toggle{min-height:34px}.sidebar-collapsed .sidebar-top{justify-content:space-between;padding:0 13px 8px}.sidebar-collapsed .sidebar-top .sidebar-brand{display:flex}.sidebar-collapsed .sidebar-top .sidebar-brand img{display:block}.sidebar-collapsed .sidebar-toggle-label{display:inline}.sidebar-collapsed .sidebar-nav{display:none}}
+
+@media(min-width:701px){#dashboard.admin-workspace .stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
