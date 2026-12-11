@@ -215,6 +215,31 @@ body.admin-signed-in>.admin-main{width:100%;max-width:none;margin:0;padding:0}
 .uploaded-file-actions .document-link-button:disabled{opacity:.6;cursor:wait}
 @media(max-width:600px){.document-preview-modal{width:calc(100% - 16px);height:90vh;max-height:90vh;padding:12px;border-radius:14px}.document-preview-modal>header{align-items:flex-start;flex-direction:column}.document-preview-modal h2{max-width:calc(100vw - 40px)}.document-preview-actions{width:100%}.document-preview-actions .button{flex:1;padding:0 8px}.document-preview-actions .close-modal{flex:0 0 40px}.document-preview-content{height:calc(100% - 105px)}.document-preview-content iframe{min-height:260px}}
 @media(max-width:560px){.uploaded-file{grid-template-columns:1fr;align-items:start;gap:11px;padding:12px}.uploaded-file-actions{width:100%}.uploaded-file-actions .document-link-button{flex:1;min-width:0}}
+
+/* Tighten the dashboard composition and keep its application columns in view. */
+.stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:15px;margin-bottom:16px}
+.applications-layout{gap:15px}
+.dashboard-rail{gap:12px}
+@media(min-width:1051px){
+  .applications-layout{grid-template-columns:minmax(0,1fr) minmax(260px,285px)}
+  .applications-column .table-card table{width:100%;min-width:0;table-layout:fixed}
+  .applications-column .table-card th,.applications-column .table-card td{white-space:normal;overflow-wrap:anywhere}
+  .applications-column .table-card th:nth-child(1),.applications-column .table-card td:nth-child(1){width:7%}
+  .applications-column .table-card th:nth-child(2),.applications-column .table-card td:nth-child(2){width:13%}
+  .applications-column .table-card th:nth-child(3),.applications-column .table-card td:nth-child(3){width:13%}
+  .applications-column .table-card th:nth-child(4),.applications-column .table-card td:nth-child(4){width:12%}
+  .applications-column .table-card th:nth-child(5),.applications-column .table-card td:nth-child(5){width:7%}
+  .applications-column .table-card th:nth-child(6),.applications-column .table-card td:nth-child(6){width:9%}
+  .applications-column .table-card th:nth-child(7),.applications-column .table-card td:nth-child(7){width:11%}
+  .applications-column .table-card th:nth-child(8),.applications-column .table-card td:nth-child(8){width:9%}
+  .applications-column .table-card th:nth-child(9),.applications-column .table-card td:nth-child(9){width:8%}
+  .applications-column .table-card th:nth-child(10),.applications-column .table-card td:nth-child(10){width:11%}
+  .applications-column .table-card td:last-child{white-space:normal}
+  .applications-column .status-select{width:100%;min-width:0;padding-inline:5px;font-size:11px}
+}
+@media(max-width:1050px){.stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.stats{grid-template-columns:1fr}}
 @media(max-width:1500px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.applications-layout{grid-template-columns:minmax(0,1fr) 275px}.applications-column .application-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.applications-column .application-filters .search-field{grid-column:1/-1}}
 @media(max-width:1050px){.applications-layout{grid-template-columns:1fr}.dashboard-rail{grid-template-columns:repeat(2,minmax(0,1fr));align-items:stretch}.dashboard-rail .quick-actions{grid-column:1/-1}}
 @media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.applications-layout{gap:13px}.dashboard-rail{grid-template-columns:1fr}.dashboard-rail .quick-actions{grid-column:auto}.applications-column .application-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.applications-column .application-filters .search-field{grid-column:1/-1}.applications-column .application-filters .filter-button,.applications-column .application-filters .clear-button{width:100%}}
