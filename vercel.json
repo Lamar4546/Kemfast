@@ -3,5 +3,8 @@
   "outputDirectory": "dist",
   "rewrites": [
     { "source": "/staff", "destination": "/staff.html" }
+  ],
+  "crons": [
+    { "path": "/api/cron/applicant-emails", "schedule": "0 14 * * *" }
   ]
 }

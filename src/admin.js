@@ -668,6 +668,19 @@ async function sendRejectionEmailIfNeeded(applicationId, status) {
   }
 }
 
+async function sendAutomaticStatusEmailIfNeeded(applicationId, status) {
+  if (!['processing','fraud'].includes(status)) return;
+  try {
+    const response = await fetch('/api/dispatch-application-status-email',{
+      method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({applicationId})
+    });
+    const result = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(result.error || 'The email is queued for scheduled retry.');
+  } catch (error) {
+    window.alert(`The status was saved, but the applicant email could not be sent immediately. The scheduled service will retry it. ${error.message}`);
+  }
+}
+
 async function updateApplicationStatus(row, status, control) {
   const previous = applicationStatus(row);
   let notes = '';
@@ -693,6 +706,7 @@ async function updateApplicationStatus(row, status, control) {
     if (!response.ok) throw new Error(result.message || 'Could not update this application. Apply the central status migration in Supabase, then try again.');
     row.status = status;
     await sendRejectionEmailIfNeeded(row.id, status);
+    await sendAutomaticStatusEmailIfNeeded(row.id, status);
     await loadApplications();
   } catch (error) {
     showError(error.message);
@@ -1226,6 +1240,7 @@ function configureWorkflow(row) {
         const response = await fetch(`${URL}/rest/v1/rpc/claim_application`, { method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_application_id: selectedApplication.id }) });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.message || 'Could not claim this application. Apply the staff lane migration and retry.');
+        await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'processing');
         await loadApplications();
         selectedApplication = applicationRows.find(item => item.id === selectedApplication.id) || selectedApplication;
         showDetails(selectedApplication);
@@ -1403,10 +1418,16 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   const body = { p_application_id: selectedApplication.id, p_notes: notes || reportNotes, p_recommendation: report ? desk2Recommendation : null, p_recommended_amount: recommendedAmount, p_decision: staffRole === 'admin' ? selected : null, p_report: report, p_assigned_to: assignedTo || null };
   button.disabled = true;
   try {
-    const response = await fetch(`${URL}/rest/v1/rpc/advance_application`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(body) });
+    const desk1Handoff = stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole);
+    const rpc = desk1Handoff ? 'transfer_desk1_application_to_desk2' : 'advance_application';
+    const rpcBody = desk1Handoff
+      ? { p_application_id:selectedApplication.id, p_notes:notes, p_assigned_to:assignedTo }
+      : body;
+    const response = await fetch(`${URL}/rest/v1/rpc/${rpc}`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(rpcBody) });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || 'Could not transfer this application. Check that the desk workflow schema has been applied.');
+    if (!response.ok) throw new Error([result.message,result.details,result.hint].filter(Boolean).join(' · ') || 'Could not transfer this application. Apply the latest Desk 1 handoff migration in Supabase, then try again.');
     if (staffRole === 'admin' && selected === 'reject') await sendRejectionEmailIfNeeded(selectedApplication.id, 'rejected');
+    if (staffRole === 'admin' && selected === 'fraud') await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'fraud');
     await loadApplications();
     detailsModal.close();
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
@@ -1453,6 +1474,7 @@ document.querySelector('#save-detail-status').addEventListener('click', async ev
     if (!response.ok) throw new Error(result.message || 'Could not update this application. Apply the central status migration, then try again.');
     selectedApplication.status = value;
     await sendRejectionEmailIfNeeded(selectedApplication.id, value);
+    await sendAutomaticStatusEmailIfNeeded(selectedApplication.id, value);
     await loadApplications();
     showDetails(selectedApplication);
   } catch (error) { showError(error.message); }

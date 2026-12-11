@@ -55,3 +55,12 @@ Apply `supabase/migrations/20261211020000_allow_incomplete_desk1_handoffs.sql` a
 
 
 Desk transfer notifications use `supabase/migrations/20261211030000_desk_transfer_notifications.sql`. Apply it after the other workflow migrations. It creates recipient-scoped notification records whenever application ownership moves to another desk or employee. The Admin and staff dashboards show unread badges, an in-app notification list, and a brief toast while open; notifications refresh every 15 seconds. Clicking a notification marks it read and opens the application.
+
+
+## Applicant email automation
+
+Apply `supabase/migrations/20261212010000_applicant_email_automation.sql` after the existing workflow, ownership, and document-upload migrations. It adds a transactional email queue and tracks each incomplete period; it does not delete applicant records or uploads. Status emails are queued when an application enters Processing or Fraud. Incomplete cases get one email reminder at each daily checkpoint, listing the missing required files with a secure upload link. On day four the system cancels the application and emails the applicant only if all three reminders were successfully sent and the required files are still missing.
+
+In Vercel Production, configure `RESEND_API_KEY`, `EMAIL_FROM` (a verified Resend sender), `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_ANON_KEY`, `PUBLIC_SITE_URL` (for example `https://form.kemlanfinancing.com`), and a long random `CRON_SECRET`. `vercel.json` runs `/api/cron/applicant-emails` daily at 14:00 UTC (9:00 a.m. Jamaica time); Vercel sends the configured cron secret as a Bearer authorization header. Scheduled functions run on the Production deployment. Deploy the code and migration before the automated flow can run.
+
+Apply `supabase/migrations/20261212020000_repair_desk1_to_desk2_handoffs.sql` after the applicant email migration. It adds a dedicated, permission-checked Desk 1 to Desk 2 transfer RPC and disables the legacy required-document handoff guard. Transfers preserve the current application status, so Incomplete stays Incomplete. The recipient must be an existing Desk 2 staff account, and Desk 1 intake notes are required.
