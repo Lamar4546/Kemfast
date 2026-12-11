@@ -27,6 +27,8 @@ let activePage = 'dashboard';
 let activeDesk = null;
 let activeStage = null;
 let notificationTimer = null;
+let transferNotifications = [];
+let newestTransferNotificationId = null;
 let dashboardRefreshInProgress = false;
 let feedbackTimer = null;
 let applicationRows = [];
@@ -341,6 +343,70 @@ function renderNavbarNotifications(rows, summary = summarizeApplications(rows)) 
   }
 }
 
+function showTransferToast(item) {
+  let toast = document.querySelector('#desk-transfer-toast');
+  if (!toast) {
+    toast = document.createElement('div'); toast.id = 'desk-transfer-toast'; toast.className = 'desk-transfer-toast'; toast.setAttribute('role','status');
+    document.body.append(toast);
+  }
+  const applicant = applicationRows.find(row => row.id === item.application_id);
+  toast.textContent = `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk.`;
+  toast.classList.add('is-visible');
+  window.clearTimeout(toast.dismissTimer);
+  toast.dismissTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 6500);
+}
+
+async function refreshTransferNotifications() {
+  if (!accessToken || !staffRole || !currentUserId || document.visibilityState !== 'visible') return;
+  try {
+    const query = new URLSearchParams({
+      select:'id,application_id,target_role,target_user,message,created_at,read_at',
+      or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
+      order:'created_at.desc', limit:'30'
+    });
+    const response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (!response.ok) return;
+    const items = await response.json();
+    const newest = items[0]?.id || null;
+    if (newestTransferNotificationId && newest && newest !== newestTransferNotificationId) {
+      const incoming = items.find(item => item.id === newest && !item.read_at);
+      if (incoming) showTransferToast(incoming);
+    }
+    newestTransferNotificationId = newest;
+    transferNotifications = items;
+    const unread = items.filter(item => !item.read_at).length;
+    const badge = document.querySelector('#transfer-notifications-count');
+    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.hidden = unread === 0;
+    const list = document.querySelector('#transfer-notifications-list');
+    list.replaceChildren();
+    if (!items.length) {
+      const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = 'No application transfers yet.'; list.append(empty); return;
+    }
+    for (const item of items) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = `transfer-notification-item${item.read_at ? '' : ' is-unread'}`;
+      const title = document.createElement('strong');
+      const applicant = applicationRows.find(row => row.id === item.application_id);
+      title.textContent = applicant ? `${applicant.first_name} ${applicant.last_name}` : 'Application transferred';
+      const message = document.createElement('span'); message.textContent = item.message || 'A new application was transferred to your desk.';
+      const time = document.createElement('small'); time.textContent = dateTimeLabel(item.created_at);
+      button.append(title,message,time);
+      button.addEventListener('click', async () => {
+        if (!item.read_at) {
+          await fetch(`${URL}/rest/v1/application_notifications?id=eq.${encodeURIComponent(item.id)}`, { method:'PATCH', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json', Prefer:'return=minimal' }, body:JSON.stringify({ read_at:new Date().toISOString() }) });
+          item.read_at = new Date().toISOString();
+        }
+        document.querySelector('#transfer-notifications-panel').hidden = true;
+        document.querySelector('#transfer-notifications-toggle').setAttribute('aria-expanded','false');
+        const row = applicationRows.find(application => application.id === item.application_id);
+        if (row) showDetails(row);
+        void refreshTransferNotifications();
+      });
+      list.append(button);
+    }
+  } catch { /* Keep the notification panel quiet if a background request fails. */ }
+}
+
 async function refreshNavbarNotifications() {
   if (!accessToken || document.visibilityState !== 'visible') return;
   try {
@@ -353,6 +419,7 @@ async function refreshNavbarNotifications() {
 
 async function refreshDashboardData() {
   if (!accessToken || document.visibilityState !== 'visible') return;
+  void refreshTransferNotifications();
   if (detailsModal.open) { await refreshNavbarNotifications(); return; }
   if (dashboardRefreshInProgress) return;
   dashboardRefreshInProgress = true;
@@ -1403,6 +1470,20 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void refreshDashboardData();
 });
 
+document.querySelector('#transfer-notifications-toggle').addEventListener('click', () => {
+  const panel = document.querySelector('#transfer-notifications-panel');
+  panel.hidden = !panel.hidden;
+  document.querySelector('#transfer-notifications-toggle').setAttribute('aria-expanded', String(!panel.hidden));
+  if (!panel.hidden) void refreshTransferNotifications();
+});
+document.addEventListener('click', event => {
+  const wrap = document.querySelector('.notification-wrap');
+  if (wrap && !wrap.contains(event.target)) {
+    document.querySelector('#transfer-notifications-panel').hidden = true;
+    document.querySelector('#transfer-notifications-toggle').setAttribute('aria-expanded','false');
+  }
+});
+
 async function signInWithToken(token) {
   accessToken = token;
   try {
@@ -1418,7 +1499,7 @@ async function signInWithToken(token) {
     const rosterResponse = await fetch(`${URL}/rest/v1/admin_users?select=user_id,staff_email,role,desk_label,added_at&order=added_at.asc`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!rosterResponse.ok) throw new Error('Could not load the desk staff directory. Apply the staff lanes migration in Supabase, then sign in again.');
     staffDirectory = await rosterResponse.json();
-    await loadApplications(); setSignedIn(true); setAdminPage('dashboard');
+    await loadApplications(); setSignedIn(true); setAdminPage('dashboard'); void refreshTransferNotifications();
   }
   catch (error) { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); showError(error.message); }
 }
