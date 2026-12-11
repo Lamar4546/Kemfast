@@ -295,7 +295,9 @@ function renderDesk2Assessment(row) {
   const hint = document.createElement('p'); hint.textContent = 'Based on KemLan’s internal credit risk and fraud report. Complete the sections that apply; your draft saves automatically, and the application can be sent to Admin at any time.';
   const saveStatus = document.createElement('p'); saveStatus.id = 'desk2-assessment-save-status'; saveStatus.className = 'assessment-save-status'; saveStatus.setAttribute('aria-live','polite');
   saveStatus.textContent = row.desk2_assessment?._draft_saved_at ? `Draft saved ${dateTimeLabel(row.desk2_assessment._draft_saved_at)}. Continue where you left off.` : 'Draft autosave starts when you enter a response.';
-  heading.append(eyebrow,title,hint,saveStatus); root.append(heading);
+  const printButton = document.createElement('button'); printButton.type = 'button'; printButton.className = 'button button-outline assessment-print-button'; printButton.textContent = 'Print assessment';
+  printButton.addEventListener('click', () => printDesk2Assessment(selectedApplication || row,collectDesk2Assessment()));
+  heading.append(eyebrow,title,hint,saveStatus,printButton); root.append(heading);
   const report = row.desk2_assessment || {};
   for (const [sectionIndex,sectionData] of DESK2_FORM_SECTIONS.entries()) {
     const section = document.createElement('details'); section.className = 'assessment-report-section desk2-quick-section';
@@ -1407,6 +1409,49 @@ function printCreditAssessment(row, report, isDraft = false) {
   sheet.append(footer);
   document.body.classList.add('print-mode');
   window.setTimeout(() => window.print(), 80);
+}
+
+function printDesk2Assessment(row,report) {
+  const sheet = document.querySelector('#print-sheet');
+  sheet.replaceChildren();
+  const header = document.createElement('header'); header.className = 'print-header';
+  const logo = document.createElement('img'); logo.src = '/kemlan-logo.png'; logo.alt = 'Kemlan Financing';
+  const brand = document.createElement('div');
+  const title = document.createElement('h1'); title.textContent = 'Credit and risk assessment';
+  const reference = document.createElement('p'); reference.textContent = `Application ID: ${row.id}`;
+  brand.append(title,reference); header.append(logo,brand); sheet.append(header);
+  const summary = document.createElement('div'); summary.className = 'print-summary';
+  for (const [label,value] of [
+    ['Applicant',`${row.first_name || ''} ${row.middle_name || ''} ${row.last_name || ''}`.replace(/\s+/g,' ').trim()],
+    ['Submitted',dateTimeLabel(row.created_at)],
+    ['Amount requested',`JMD $${Number(row.loan_amount || 0).toLocaleString('en-JM')}`],
+    ['Assessment status',report._submitted_at ? 'Sent to Admin' : 'Draft']
+  ]) {
+    const item = document.createElement('div'); const caption = document.createElement('span'); caption.textContent = label;
+    const text = document.createElement('strong'); text.textContent = value; item.append(caption,text); summary.append(item);
+  }
+  sheet.append(summary);
+  for (const sectionData of DESK2_FORM_SECTIONS) {
+    const section = document.createElement('section'); section.className = 'print-section print-assessment-section';
+    const heading = document.createElement('h2'); heading.textContent = sectionData.title; section.append(heading);
+    const grid = document.createElement('dl');
+    for (const field of sectionData.fields) {
+      const raw = report[field.key];
+      const display = field.type === 'currency' && raw !== null && raw !== undefined && raw !== ''
+        ? `JMD $${Number(raw).toLocaleString('en-JM')}`
+        : Array.isArray(raw) ? raw.join(', ') || 'None selected'
+        : raw === null || raw === undefined || raw === '' ? 'Not entered'
+        : String(raw);
+      const pair = document.createElement('div'); const term = document.createElement('dt'); term.textContent = field.label;
+      const value = document.createElement('dd'); value.textContent = display; pair.append(term,value); grid.append(pair);
+    }
+    section.append(grid); sheet.append(section);
+  }
+  const footer = document.createElement('p'); footer.className = 'print-report-footer';
+  footer.textContent = `Confidential · Internal underwriting record · Printed ${new Date().toLocaleString('en-JM')}`;
+  sheet.append(footer);
+  document.body.classList.add('print-mode');
+  window.setTimeout(() => window.print(),80);
 }
 
 function ensureAssigneeControl(id, labelText, anchor, before = false) {

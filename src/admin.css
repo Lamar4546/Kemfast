@@ -375,6 +375,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .assessment-field-hint{display:block;margin-top:6px;color:var(--admin-muted);font-size:12px;line-height:1.45}
 .assessment-save-status{margin:0;padding:10px 12px;border:1px solid #d8e9e9;border-radius:9px;background:#f2faf8;color:#26745c;font-size:13px;font-weight:650}
 .assessment-save-status.save-error{border-color:#f0c4bd;background:#fff5f3;color:#a33c35}
+.assessment-print-button{justify-self:start;min-height:40px;margin-top:2px}
 .assignee-field{display:block;margin:14px 0 6px;color:var(--admin-ink);font-size:14px;font-weight:700}.assignee-field select{display:block;width:100%;min-height:46px;margin-top:6px;border:1px solid var(--admin-line);border-radius:10px;background:#fff;color:var(--admin-ink);font:inherit;padding:10px 12px}.desk-owner-badge{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#e8f3fb;color:#075b7e;font-size:12px;font-weight:750;white-space:nowrap}.desk-owner-badge.is-unassigned{background:#f0f2f4;color:#667781}.table-card td .desk-owner-badge+small{max-width:180px;overflow-wrap:anywhere}.claim-application{width:100%;margin:0 0 8px}.table-card table{min-width:1220px}
 .status-disbursed{background:#e2f5eb;color:#14754a}
 .status-deleted{background:#e8e9ed;color:#525866}
