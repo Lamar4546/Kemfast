@@ -449,3 +449,22 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .currency-input-wrap>span{padding:0 0 0 12px;color:#607988;font-size:13px;font-weight:800;white-space:nowrap}
 .currency-input-wrap>input{min-width:0;flex:1;border:0!important;outline:0!important;box-shadow:none!important}
 .workflow-draft-status{margin:7px 0 0;color:#607988;font-size:12px;line-height:1.4}
+
+/* Keep only the total application and Admin's Desk 2 handoff counts in the nav. */
+.nav-notification[hidden]{display:none!important}
+.nav-notification{position:relative}
+.sidebar-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:57px;margin:0 0 0;padding:0 16px 17px;border-bottom:1px solid #ffffff1a}
+.sidebar-top .sidebar-brand{flex:1;min-width:0;min-height:40px;padding:0;border:0}
+.sidebar-collapse-toggle{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-width:38px;min-height:36px;padding:0 9px;border:1px solid #ffffff2b;border-radius:9px;background:#ffffff0a;color:#e5e8f0;font:inherit;font-weight:700;cursor:pointer}
+.sidebar-collapse-toggle:hover,.sidebar-collapse-toggle:focus-visible{background:#ffffff18;outline:2px solid #67d9d1;outline-offset:2px}
+.sidebar-collapse-toggle>[aria-hidden="true"]{font-size:23px;line-height:1}
+.sidebar-toggle-label{font-size:11px}
+.sidebar-nav button{position:relative}
+#dashboard.admin-workspace.sidebar-collapsed{grid-template-columns:78px minmax(0,1fr)}
+.sidebar-collapsed .sidebar-top{justify-content:center;padding:0 8px 17px}
+.sidebar-collapsed .sidebar-top .sidebar-brand{display:none}
+.sidebar-collapsed .sidebar-collapse-toggle{width:40px;padding:0}
+.sidebar-collapsed .sidebar-toggle-label,.sidebar-collapsed .sidebar-heading,.sidebar-collapsed .sidebar-foot,.sidebar-collapsed .sidebar-nav .nav-caption,.sidebar-collapsed .sidebar-nav button>span{display:none}
+.sidebar-collapsed .sidebar-nav button{justify-content:center;min-height:48px;padding:0 8px;border-left:0;border-radius:9px;text-align:center;font-size:17px}
+.sidebar-collapsed .sidebar-nav button .nav-notification{position:absolute;top:3px;right:3px;min-width:17px;height:17px;padding:0 4px;font-size:9px}
+@media(max-width:820px){.sidebar-top{min-height:42px;padding:0 13px 8px}.sidebar-top .sidebar-brand{flex:0 1 auto}.sidebar-collapse-toggle{min-height:34px}.sidebar-collapsed .sidebar-top{justify-content:space-between;padding:0 13px 8px}.sidebar-collapsed .sidebar-top .sidebar-brand{display:flex}.sidebar-collapsed .sidebar-top .sidebar-brand img{display:block}.sidebar-collapsed .sidebar-toggle-label{display:inline}.sidebar-collapsed .sidebar-nav{display:none}}

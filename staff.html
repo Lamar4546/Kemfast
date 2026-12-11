@@ -49,30 +49,30 @@
       </section>
       <section id="dashboard" class="admin-workspace" hidden>
         <aside class="admin-sidebar">
-          <a class="sidebar-brand" href="/" aria-label="Kemlan Financing home"><img src="/kemlan-logo.png" alt="Kemlan Financing" /></a>
+          <div class="sidebar-top"><a class="sidebar-brand" href="/" aria-label="Kemlan Financing home"><img src="/kemlan-logo.png" alt="Kemlan Financing" /></a><button class="sidebar-collapse-toggle" type="button" aria-expanded="true" aria-controls="sidebar-nav" aria-label="Collapse navigation"><span aria-hidden="true">‹</span><span class="sidebar-toggle-label">Collapse</span></button></div>
           <div class="sidebar-heading" id="sidebar-role-title">Admin</div>
-          <nav class="sidebar-nav" aria-label="Admin navigation">
+          <nav class="sidebar-nav" id="sidebar-nav" aria-label="Admin navigation">
             <span class="nav-caption">MAIN</span>
-            <button class="active" type="button" data-page="dashboard">◉ <span>Dashboard</span></button>
+            <button class="active" type="button" data-page="dashboard">◉ <span>Dashboard</span><b class="nav-notification" data-notification="overall" hidden></b></button>
             <span class="nav-caption">APPLICATIONS</span>
             <button type="button" data-page="applications">▤ <span>All applications</span></button>
-            <button type="button" data-page="applications" data-status="completed">✓ <span>Completed</span><b class="nav-notification" data-notification="completed" hidden></b></button>
-            <button type="button" data-page="applications" data-status="incomplete">! <span>Incomplete</span><b class="nav-notification" data-notification="incomplete" hidden></b></button>
+            <button type="button" data-page="applications" data-status="completed">✓ <span>Completed</span></button>
+            <button type="button" data-page="applications" data-status="incomplete">! <span>Incomplete</span></button>
             <button type="button" data-page="applications" data-stage="admin_review" data-admin-only hidden>↗ <span>Desk 2 → Admin</span><b class="nav-notification" data-notification="adminReview" hidden></b></button>
-            <button type="button" data-page="applications" data-status="processing">◷ <span>Processing</span><b class="nav-notification" data-notification="processing" hidden></b></button>
-            <button type="button" data-page="applications" data-status="approved">✓ <span>Approved</span><b class="nav-notification" data-notification="approved" hidden></b></button>
-            <button type="button" data-page="applications" data-status="rejected">× <span>Rejected</span><b class="nav-notification" data-notification="rejected" hidden></b></button>
-            <button type="button" data-page="applications" data-status="fraud">⚑ <span>Fraud</span><b class="nav-notification" data-notification="fraud" hidden></b></button>
-            <button type="button" data-page="applications" data-status="cancelled">⊘ <span>Cancelled</span><b class="nav-notification" data-notification="cancelled" hidden></b></button>
-            <button type="button" data-page="applications" data-status="disbursed">✓ <span>Disbursed</span><b class="nav-notification" data-notification="disbursed" hidden></b></button>
-            <button type="button" data-page="applications" data-status="deleted">⌫ <span>Deleted</span><b class="nav-notification" data-notification="deleted" hidden></b></button>
+            <button type="button" data-page="applications" data-status="processing">◷ <span>Processing</span></button>
+            <button type="button" data-page="applications" data-status="approved">✓ <span>Approved</span></button>
+            <button type="button" data-page="applications" data-status="rejected">× <span>Rejected</span></button>
+            <button type="button" data-page="applications" data-status="fraud">⚑ <span>Fraud</span></button>
+            <button type="button" data-page="applications" data-status="cancelled">⊘ <span>Cancelled</span></button>
+            <button type="button" data-page="applications" data-status="disbursed">✓ <span>Disbursed</span></button>
+            <button type="button" data-page="applications" data-status="deleted">⌫ <span>Deleted</span></button>
             <button type="button" data-page="applications" data-source="qr">▦ <span>QR applications</span></button>
             <span class="nav-caption" data-admin-only hidden>REPORTING</span>
             <button type="button" data-page="financials" data-admin-only hidden>＄ <span>Financials</span></button>
             <span class="nav-caption">DESKS</span>
-            <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1</span><b class="nav-notification" data-notification="desk1" hidden></b></button>
-            <button type="button" data-page="desk" data-desk="desk2">② <span>Desk 2</span><b class="nav-notification" data-notification="desk2" hidden></b></button>
-            <button type="button" data-page="desk" data-desk="desk3">③ <span>Desk 3</span><b class="nav-notification" data-notification="desk3" hidden></b></button>
+            <button type="button" data-page="desk" data-desk="desk1">① <span>Desk 1</span></button>
+            <button type="button" data-page="desk" data-desk="desk2">② <span>Desk 2</span></button>
+            <button type="button" data-page="desk" data-desk="desk3">③ <span>Desk 3</span></button>
             <span class="nav-caption">SETTINGS</span>
             <button id="sidebar-staff" type="button" data-page="staff" data-admin-only hidden>♙ <span>Staff users</span></button>
           </nav>

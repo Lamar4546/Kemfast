@@ -16,6 +16,7 @@ const inviteCard = document.querySelector('#invite-card');
 const inviteForm = document.querySelector('#invite-form');
 const inviteStatus = document.querySelector('#invite-status');
 const inviteToggle = document.querySelector('#toggle-invite');
+const sidebarCollapseToggle = document.querySelector('.sidebar-collapse-toggle');
 let accessToken = null;
 let selectedApplication = null;
 let staffRole = null;
@@ -713,6 +714,7 @@ function setSignedIn(signedIn) {
   dashboard.hidden = !signedIn;
   signout.hidden = !signedIn;
   document.body.classList.toggle('admin-signed-in', signedIn);
+  if (signedIn) setSidebarCollapsed(localStorage.getItem('kemlan_sidebar_collapsed') === 'true');
   document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || !isAdminWorkspace || staffRole !== 'admin'; });
   const chip = document.querySelector('.staff-chip');
   if (chip) { chip.querySelector('strong').textContent = staffRole === 'admin' ? 'Administrator' : (staffLane || `Desk ${String(staffRole || '').slice(-1)}`); chip.querySelector('small').textContent = 'Authorized access'; }
@@ -749,21 +751,37 @@ function applicationSource(row) {
 function renderNavbarNotifications(rows, summary = summarizeApplications(rows)) {
   const activeRows = rows.filter(row => !row.deleted_at && !CLOSED_APPLICATION_STATUSES.has(applicationStatus(row)));
   const counts = {
-    ...summary.counts,
-    completed: summary.counts.completed,
-    deleted: summary.deleted,
+    overall: summary.total,
     desk1: activeRows.filter(row => (row.current_desk || row.assigned_desk || 'desk1') === 'desk1' && (row.workflow_stage || 'desk1_intake') === 'desk1_intake').length,
     desk2: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'desk2' && row.workflow_stage === 'desk2_review').length,
     desk3: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'desk3' && row.workflow_stage === 'desk3_agreement').length,
     adminReview: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'admin' && row.workflow_stage === 'admin_review').length
   };
   for (const badge of document.querySelectorAll('[data-notification]')) {
-    const count = counts[badge.dataset.notification] || 0;
+    const type = badge.dataset.notification;
+    const visible = type === 'overall' || (type === 'adminReview' && isAdminWorkspace && staffRole === 'admin');
+    const count = counts[type] || 0;
     badge.textContent = count > 99 ? '99+' : String(count);
-    badge.hidden = count === 0;
-    badge.setAttribute('aria-label', `${count} ${count === 1 ? 'application' : 'applications'} waiting`);
+    badge.hidden = !visible || count === 0;
+    badge.setAttribute('aria-label', type === 'overall' ? `${count} total applications` : `${count} applications waiting for Admin`);
   }
 }
+
+function setSidebarCollapsed(collapsed) {
+  dashboard.classList.toggle('sidebar-collapsed',collapsed);
+  if (!sidebarCollapseToggle) return;
+  sidebarCollapseToggle.setAttribute('aria-expanded',String(!collapsed));
+  sidebarCollapseToggle.setAttribute('aria-label',collapsed ? 'Expand navigation' : 'Collapse navigation');
+  const icon = sidebarCollapseToggle.querySelector('[aria-hidden="true"]');
+  if (icon) icon.textContent = collapsed ? '›' : '‹';
+  const label = sidebarCollapseToggle.querySelector('.sidebar-toggle-label');
+  if (label) label.textContent = collapsed ? 'Expand' : 'Collapse';
+}
+sidebarCollapseToggle?.addEventListener('click',() => {
+  const collapsed = !dashboard.classList.contains('sidebar-collapsed');
+  localStorage.setItem('kemlan_sidebar_collapsed',String(collapsed));
+  setSidebarCollapsed(collapsed);
+});
 
 function showTransferToast(item) {
   let toast = document.querySelector('#desk-transfer-toast');
