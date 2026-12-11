@@ -28,7 +28,8 @@ let activeDesk = null;
 let activeStage = null;
 let notificationTimer = null;
 let transferNotifications = [];
-let newestTransferNotificationId = null;
+let notificationSnapshotReady = false;
+const seenTransferNotificationIds = new Set();
 let dashboardRefreshInProgress = false;
 let feedbackTimer = null;
 let applicationRows = [];
@@ -210,6 +211,86 @@ const DESK2_FORM_SECTIONS = [
 const DESK2_REPORT_LABELS = Object.fromEntries(DESK2_FORM_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
 Object.assign(REPORT_LABELS, DESK2_REPORT_LABELS);
 
+const DESK1_FORM_SECTIONS = [
+  { title:'A. Documents received and loan security',fields:[
+    {key:'desk1_government_id_review',label:'Government ID',type:'select',options:['Received and legible','Missing','Needs replacement / clearer copy','Not applicable']},
+    {key:'desk1_trn_review',label:'TRN',type:'select',options:['Received and legible','Missing','Needs replacement / clearer copy','Not applicable']},
+    {key:'desk1_photo_review',label:'Recent photograph',type:'select',options:['Received and legible','Missing','Needs replacement / clearer copy','Not applicable']},
+    {key:'desk1_address_review',label:'Proof of address / JP letter',type:'select',options:['Received and legible','Missing','Needs replacement / clearer copy','Not applicable']},
+    {key:'desk1_payslips_review',label:'Three months payslips',type:'select',options:['Received and legible','Missing','Needs replacement / clearer copy','Not applicable']},
+    {key:'desk1_bank_statements_review',label:'Two months bank statements (PDF)',type:'select',options:['Received and legible','Missing','Needs replacement / clearer copy','Not applicable']},
+    {key:'desk1_other_documents_review',label:'Other documents / notes',type:'textarea'},
+    {key:'desk1_loan_security',label:'Loan security offered / discussed',type:'select',options:['Salary deduction','Guarantor','Standing order','Collateral','Other','Not discussed']}
+  ] },
+  { title: 'B. Applicant interview', fields: [
+    { key:'loan_purpose_check',label:'Loan purpose',type:'textarea' },
+    { key:'amount_covers_purpose',label:'Does the requested amount cover the stated purpose?',type:'select',options:['Yes','No'] },
+    { key:'shortfall_plan',label:'If not, how will the shortfall be covered?',type:'textarea' },
+    { key:'repayment_source',label:'Expected source of repayment',type:'textarea' },
+    { key:'other_income_details',label:'Other income described by the applicant',type:'textarea' },
+    { key:'off_payroll_loans',label:'Loans not listed on payslip?',type:'select',options:['Yes','No'] },
+    { key:'off_payroll_loan_details',label:'If yes, lender, balance and monthly payment',type:'textarea' },
+    { key:'applicant_additional_information',label:'Additional information from applicant',type:'textarea' },
+    { key:'social_platform',label:'Social media platform (if relevant)',type:'text' },
+    { key:'social_handle',label:'Handle / username',type:'text' }
+  ] },
+  { title:'C. Applicant identity verification',fields:[
+    { key:'identity_checks',label:'Checks completed',type:'checks',options:['Live video call completed','Applicant confirmed they submitted the application','Applicant confirmed requested loan amount','Applicant clearly visible during call','Government ID presented on video','Face matches submitted identification','Screenshot of face and ID saved securely to customer file'] },
+    { key:'identity_outcome',label:'Identity verification outcome',type:'select',options:['Successfully verified','Clarification required','Unable to verify'] },
+    { key:'identity_notes',label:'Clarification or identity notes',type:'textarea' }
+  ] },
+  { title:'D. Customer behaviour observations',fields:[
+    { key:'behaviour_observations',label:'Select observations that apply',type:'checks',options:['Cooperative','Friendly','Confident','Nervous or visibly uncomfortable','Defensive','Avoided answering questions','Responses inconsistent','Poor video or audio quality','Over-communicates or sends excessive documents','Refused or avoided video verification','Other'] },
+    { key:'behaviour_details',label:'Objective examples and details',type:'textarea',hint:'Record observable facts. Avoid unsupported conclusions.' }
+  ] },
+  { title:'E. Employer verification',fields:[
+    { key:'employer_company',label:'Company / employer name',type:'text' },
+    { key:'employer_establishment',label:'Establishment',type:'select',options:['Known','Unknown'] },
+    { key:'employer_checks',label:'Checks completed if establishment is unknown',type:'checks',options:['Google search','C.O.J.','Social media','Site visit'] },
+    { key:'employer_contact_name',label:'Person spoken to',type:'text' },
+    { key:'employer_contact_position',label:'Position',type:'text' },
+    { key:'employer_contact_phone',label:'Telephone number',type:'text' },
+    { key:'payroll_checks',label:'Employment / payroll checks completed',type:'checks',options:['Currently employed','Position confirmed','Employment status confirmed','Permanent','Contract','Probation','Salary frequency confirmed','Payroll date confirmed','Salary deduction available if required','Payslip / job letter matches employer records'] },
+    { key:'employer_comments',label:'Employer verification comments',type:'textarea',hint:'If a check cannot be completed, record why and what follow-up is needed.' }
+  ] },
+  { title:'F. Reference verification',fields:[
+    ...[1,2].flatMap(index=>[
+      {key:`reference${index}_name`,label:`Reference ${index} name`,type:'text'},
+      {key:`reference${index}_address`,label:`Reference ${index} home address`,type:'textarea'},
+      {key:`reference${index}_phone`,label:`Reference ${index} contact number(s)`,type:'text'},
+      {key:`reference${index}_relationship`,label:`Reference ${index} relationship to applicant`,type:'text'},
+      {key:`reference${index}_alias`,label:`Reference ${index} applicant alias (if any)`,type:'text'},
+      {key:`reference${index}_knowledge`,label:`How long and how often they speak with the applicant`,type:'textarea'},
+      {key:`reference${index}_address_details`,label:`Applicant address or location details for verification`,type:'textarea'},
+      {key:`reference${index}_transport`,label:`Applicant transportation method`,type:'checks',options:['Own vehicle','Company vehicle','Taxi','Public transportation','Walks']},
+      {key:`reference${index}_proactivity`,label:`Proactivity communicating about commitments (1–5)`,type:'number'},
+      {key:`reference${index}_lend_decision`,label:`Would the reference lend the applicant a small amount today?`,type:'select',options:['Yes','No','Unsure']},
+      {key:`reference${index}_comments`,label:`Reference ${index} additional comments`,type:'textarea'}
+    ]),
+    {key:'reference_financial_link',label:'Do repeat cash-in / cash-out transactions appear between the customer and either reference?',type:'select',options:['Yes','No','Not checked']},
+    {key:'reference_financial_link_notes',label:'Financial link notes and follow-up',type:'textarea',hint:'If a link appears, request new references according to the report.'}
+  ] },
+  { title:'G. Initial review red flags',fields:[
+    {key:'desk1_red_flags',label:'Select concerns that apply',type:'checks',options:['Applicant identity / face / ID details do not match','ID appears altered, expired or unclear','Applicant details differ across application and documents','Duplicate application or possible multiple active applications','Applicant cannot be reached or contact details appear unreliable','Third party controls answers, phone, documents or interview','Applicant refuses or avoids identity or video checks','Employer cannot be independently verified','Employer denies employment or gives conflicting details','Payslip / job letter appears altered or inconsistent','Income, payroll dates or salary frequency cannot be confirmed','Requested repayment inconsistent with disclosed income / commitments','Existing loans / deductions may materially affect repayment capacity','Bank statement has unexplained credits, debits or unusual cash movement','Possible circular transfers / financial links with references','Address cannot be verified or differs across records','Loan purpose is vague, inconsistent or unsupported','Amount does not cover stated purpose and no credible plan is given','Reference cannot identify applicant or provides conflicting information','Potential coercion, impersonation or applicant does not understand loan terms','Required documents missing or materially incomplete','Other material concern']},
+    {key:'desk1_red_flag_details',label:'Specific facts, evidence and recommended follow-up',type:'textarea',hint:'A red flag is a reason to clarify or escalate, not proof of misconduct. Record facts and source.'}
+  ] },
+  { title:'H. Missing items and follow-up',fields:[
+    {key:'desk1_missing_items',label:'Outstanding items',type:'checks',options:['Government-issued ID','Recent photograph','Last 2 bank statements','Work ID','Last 3 payslips','Salary deduction form','TRN','Recent utility bill / proof of address','Guarantor information','Collateral / security documents','Employer clarification','Reference clarification','Other']},
+    {key:'desk1_other_followup',label:'Other outstanding items / follow-up',type:'textarea'},
+    {key:'desk1_followup_owner',label:'Follow-up owner',type:'text'},
+    {key:'desk1_followup_due_date',label:'Due date',type:'date'},
+    {key:'desk1_followup_status',label:'Follow-up status',type:'select',options:['Open','In progress','Completed','Not applicable']}
+  ] },
+  { title:'I. Handover to Desk 2',fields:[
+    {key:'desk1_handover_notes',label:'Handover notes / outstanding matters',type:'textarea'},
+    {key:'desk1_prepared_by',label:'Prepared / handed over by',type:'text'},
+    {key:'desk1_date_completed',label:'Date completed',type:'date'},
+    {key:'desk1_date_handed_over',label:'Date handed over',type:'date'}
+  ] }
+];
+const DESK1_REPORT_LABELS = Object.fromEntries(DESK1_FORM_SECTIONS.flatMap(section => section.fields.map(field => [field.key,field.label])));
+Object.assign(REPORT_LABELS,DESK1_REPORT_LABELS);
+
 function missingRequiredDocuments(row) {
   const uploaded = new Set((Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).map(file => file?.document_type));
   return REQUIRED_DOCUMENT_TYPES.filter(type => !uploaded.has(type));
@@ -357,6 +438,116 @@ function renderDesk2Assessment(row) {
   if (restoredLegacyDraft) scheduleDesk2AssessmentSave();
 }
 
+function renderDesk1Verification(row) {
+  const root = document.querySelector('#credit-assessment-fields');
+  root.replaceChildren();
+  const report = row.desk1_verification_report || {};
+  const heading = document.createElement('header'); heading.className = 'assessment-report-heading';
+  const eyebrow = document.createElement('span'); eyebrow.textContent = 'DESK 1 · CLIENT RELATIONS VERIFICATION';
+  const title = document.createElement('h2'); title.textContent = 'Client relations verification report';
+  const hint = document.createElement('p'); hint.textContent = 'Record the applicant interview, identity and employer checks, references, red flags, and handover notes. This report autosaves. Missing documents do not prevent a transfer.';
+  const applicant = document.createElement('strong'); applicant.textContent = `${[row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ')} · Application ${String(row.id || '').slice(0,8).toUpperCase()} · JMD $${Number(row.loan_amount || 0).toLocaleString('en-JM')}`;
+  const saveStatus = document.createElement('p'); saveStatus.id = 'desk1-verification-save-status'; saveStatus.className = 'assessment-save-status'; saveStatus.setAttribute('aria-live','polite');
+  saveStatus.textContent = report._draft_saved_at ? `Draft saved ${dateTimeLabel(report._draft_saved_at)}. Continue where you left off.` : 'Draft autosave starts when you enter a response.';
+  heading.append(eyebrow,title,hint,applicant,saveStatus); root.append(heading);
+  for (const [sectionIndex,sectionData] of DESK1_FORM_SECTIONS.entries()) {
+    const section = document.createElement('details'); section.className = 'assessment-report-section desk2-quick-section desk1-verification-section'; section.open = sectionIndex === 0;
+    const summary = document.createElement('summary'); summary.textContent = sectionData.title; section.append(summary);
+    const grid = document.createElement('div'); grid.className = 'assessment-report-grid';
+    for (const field of sectionData.fields) {
+      const wrapper = document.createElement('div'); wrapper.className = `assessment-report-field${field.type === 'textarea' || field.type === 'checks' ? ' report-field-wide' : ''}`;
+      if (field.type === 'checks') {
+        const caption = document.createElement('strong'); caption.textContent = field.label; wrapper.append(caption);
+        const options = document.createElement('div'); options.className = 'report-check-options';
+        for (const option of field.options) {
+          const label = document.createElement('label'); const input = document.createElement('input');
+          input.type = 'checkbox'; input.name = field.key; input.value = option;
+          input.checked = Array.isArray(report[field.key]) && report[field.key].includes(option);
+          label.append(input,document.createTextNode(option)); options.append(label);
+        }
+        wrapper.append(options);
+      } else {
+        const label = document.createElement('label'); label.htmlFor = `desk1-${field.key}`; label.textContent = field.label;
+        let input;
+        if (field.type === 'textarea') { input = document.createElement('textarea'); input.rows = 3; input.maxLength = 1600; }
+        else if (field.type === 'select') {
+          input = document.createElement('select');
+          const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Select when ready'; input.append(blank);
+          for (const option of field.options) { const item = document.createElement('option'); item.value = option; item.textContent = option; input.append(item); }
+        } else {
+          input = document.createElement('input'); input.type = ['number','date'].includes(field.type) ? field.type : 'text';
+          if (input.type === 'number') { input.min = '1'; input.max = '5'; input.step = '1'; input.inputMode = 'numeric'; }
+        }
+        input.id = `desk1-${field.key}`; input.name = field.key;
+        const saved = report[field.key];
+        if (Array.isArray(saved)) input.value = saved.join(', '); else if (saved !== null && saved !== undefined) input.value = String(saved);
+        wrapper.append(label,input);
+        if (field.hint) { const note = document.createElement('small'); note.className = 'assessment-field-hint'; note.textContent = field.hint; wrapper.append(note); }
+      }
+      grid.append(wrapper);
+    }
+    section.append(grid); root.append(section);
+  }
+  root.hidden = false;
+}
+
+function collectDesk1Verification() {
+  const root = document.querySelector('#credit-assessment-fields');
+  const result = {};
+  for (const section of DESK1_FORM_SECTIONS) for (const field of section.fields) {
+    if (field.type === 'checks') result[field.key] = [...root.querySelectorAll(`input[name="${field.key}"]:checked`)].map(input => input.value);
+    else { const value = root.querySelector(`[name="${field.key}"]`)?.value?.trim() || ''; result[field.key] = field.type === 'number' && value ? Number(value) : (value || null); }
+  }
+  return result;
+}
+
+function hasDesk1VerificationContent(report) {
+  return Object.entries(report).some(([,value]) => Array.isArray(value) ? value.length > 0 : value !== null && value !== '');
+}
+
+let desk1DraftTimer = null;
+let desk1DraftSaveInProgress = false;
+let desk1DraftSaveQueued = false;
+function scheduleDesk1VerificationSave() {
+  if (!selectedApplication || !['desk1','admin'].includes(staffRole) || selectedApplication.workflow_stage !== 'desk1_intake') return;
+  const status = document.querySelector('#desk1-verification-save-status');
+  if (status) { status.textContent = 'Saving Desk 1 report…'; status.classList.remove('save-error'); }
+  window.clearTimeout(desk1DraftTimer);
+  desk1DraftTimer = window.setTimeout(() => { void saveDesk1VerificationDraft(); },500);
+}
+
+async function saveDesk1VerificationDraft() {
+  if (!selectedApplication || !['desk1','admin'].includes(staffRole) || selectedApplication.workflow_stage !== 'desk1_intake') return;
+  const report = collectDesk1Verification();
+  if (!hasDesk1VerificationContent(report)) return;
+  if (desk1DraftSaveInProgress) { desk1DraftSaveQueued = true; return; }
+  desk1DraftSaveInProgress = true;
+  try {
+    const response = await fetch(`${URL}/rest/v1/rpc/save_desk1_verification_draft`,{method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({p_application_id:selectedApplication.id,p_report:report})});
+    const result = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(result.message || 'Could not save the Desk 1 report. Apply the Desk 1 verification migration in Supabase.');
+    const saved = {...(selectedApplication.desk1_verification_report || {}),...report,_draft_saved_at:new Date().toISOString(),_draft_saved_by:currentUserId};
+    selectedApplication.desk1_verification_report = saved;
+    const row = applicationRows.find(item=>item.id===selectedApplication.id); if (row) row.desk1_verification_report = saved;
+    const status = document.querySelector('#desk1-verification-save-status');
+    if (status) { status.textContent = 'Desk 1 report saved securely. You can return to it later.'; status.classList.remove('save-error'); }
+  } catch (error) {
+    const status = document.querySelector('#desk1-verification-save-status');
+    if (status) { status.textContent = error.message; status.classList.add('save-error'); }
+  } finally {
+    desk1DraftSaveInProgress = false;
+    if (desk1DraftSaveQueued) { desk1DraftSaveQueued = false; void saveDesk1VerificationDraft(); }
+  }
+}
+
+async function flushDesk1VerificationDraft() {
+  window.clearTimeout(desk1DraftTimer);
+  if (selectedApplication?.workflow_stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole)) {
+    await saveDesk1VerificationDraft();
+    while (desk1DraftSaveInProgress || desk1DraftSaveQueued) await new Promise(resolve=>window.setTimeout(resolve,40));
+  }
+}
+
 function collectDesk2Assessment() {
   const root = document.querySelector('#credit-assessment-fields');
   const result = {};
@@ -446,6 +637,20 @@ function formatCreditAssessment(report) {
   }
   if (report._draft_saved_at) lines.unshift(`Draft autosaved ${dateTimeLabel(report._draft_saved_at)}`);
   if (report._submitted_at) lines.unshift(`Desk 2 assessment sent to Admin ${dateTimeLabel(report._submitted_at)}`);
+  return lines.join('\n').trim();
+}
+
+function formatDesk1VerificationReport(report) {
+  if (!report || typeof report !== 'object') return report ?? '';
+  const lines = [];
+  for (const section of DESK1_FORM_SECTIONS) {
+    const entries = section.fields
+      .filter(field => report[field.key] !== null && report[field.key] !== undefined && report[field.key] !== '' && (!Array.isArray(report[field.key]) || report[field.key].length))
+      .map(field => `${field.label}: ${Array.isArray(report[field.key]) ? report[field.key].join(', ') : report[field.key]}`);
+    if (entries.length) lines.push(section.title, ...entries, '');
+  }
+  if (report._draft_saved_at) lines.unshift(`Draft autosaved ${dateTimeLabel(report._draft_saved_at)}`);
+  if (report._submitted_at) lines.unshift(`Desk 1 report handed to Desk 2 ${dateTimeLabel(report._submitted_at)}`);
   return lines.join('\n').trim();
 }
 
@@ -567,7 +772,7 @@ function showTransferToast(item) {
     document.body.append(toast);
   }
   const applicant = applicationRows.find(row => row.id === item.application_id);
-  toast.textContent = `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk.`;
+  toast.textContent = `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk. Open the bell to find it later.`;
   toast.classList.add('is-visible');
   window.clearTimeout(toast.dismissTimer);
   toast.dismissTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 6500);
@@ -584,12 +789,14 @@ async function refreshTransferNotifications() {
     const response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!response.ok) return;
     const items = await response.json();
-    const newest = items[0]?.id || null;
-    if (newestTransferNotificationId && newest && newest !== newestTransferNotificationId) {
-      const incoming = items.find(item => item.id === newest && !item.read_at);
+    if (!notificationSnapshotReady) {
+      items.forEach(item => seenTransferNotificationIds.add(item.id));
+      notificationSnapshotReady = true;
+    } else {
+      const incoming = items.find(item => !seenTransferNotificationIds.has(item.id) && !item.read_at);
       if (incoming) showTransferToast(incoming);
+      items.forEach(item => seenTransferNotificationIds.add(item.id));
     }
-    newestTransferNotificationId = newest;
     transferNotifications = items;
     const unread = items.filter(item => !item.read_at).length;
     const badge = document.querySelector('#transfer-notifications-count');
@@ -994,6 +1201,7 @@ async function deleteApplication(row, button) {
 
 const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk2_assessment_notes: 'Desk 2 · Findings', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent', whatsapp_document_updates_consent: 'WhatsApp missing-document follow-up consent', whatsapp_document_followup_status: 'WhatsApp follow-up status', whatsapp_document_followup_sent_at: 'WhatsApp follow-up sent', whatsapp_document_followup_error: 'WhatsApp follow-up issue' };
 FIELD_LABELS.desk2_assessment = 'Desk 2 · Credit and risk assessment';
+FIELD_LABELS.desk1_verification_report = 'Desk 1 · Client relations verification report';
 const DETAIL_GROUPS = [
   ['Personal details', ['first_name', 'middle_name', 'last_name', 'date_of_birth', 'trn', 'id_type', 'phone', 'other_phone', 'email']],
   ['Home address', ['home_address', 'town', 'parish', 'residence', 'time_at_address']],
@@ -1001,7 +1209,7 @@ const DETAIL_GROUPS = [
   ['Loan request', ['loan_amount', 'loan_term', 'loan_purpose', 'repayment_route', 'promo_code', 'loan_explanation']],
   ['References', ['family_ref_name', 'family_ref_phone', 'family_ref_relationship', 'family_ref_address', 'other_ref_name', 'other_ref_phone', 'other_ref_relationship', 'other_ref_address']],
   ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent', 'whatsapp_document_updates_consent', 'whatsapp_document_followup_status', 'whatsapp_document_followup_sent_at', 'whatsapp_document_followup_error']],
-  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk2_review_notes', 'desk2_recommendation', 'desk2_assessment', 'desk2_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
+  ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk1_verification_report', 'desk2_review_notes', 'desk2_recommendation', 'desk2_assessment', 'desk2_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
 ];
 const WORKFLOW_NOTE_KEYS = ['desk1_notes','desk2_review_notes','desk2_recommendation','desk2_assessment_notes','admin_review_notes','admin_decision','desk2_final_notes','desk3_agreement_notes'];
 
@@ -1013,6 +1221,7 @@ function fieldValue(row, key) {
   if (key === 'workflow_stage') return stageLabel(row[key]);
   if (key === 'assigned_desk') return row[key] === 'admin' ? 'Administrator' : `Desk ${String(row[key] || 'desk1').slice(-1)}`;
   if (key === 'desk2_assessment') return formatCreditAssessment(row[key]);
+  if (key === 'desk1_verification_report') return formatDesk1VerificationReport(row[key]);
   if (['net_pay','loan_amount','desk2_recommended_amount'].includes(key) && row[key] !== null && row[key] !== undefined) return `JMD $${Number(row[key]).toLocaleString('en-JM')}`;
   if (Array.isArray(row[key])) return row[key].join(', ') || 'None selected';
   if (typeof row[key] === 'boolean') return row[key] ? 'Yes' : 'No';
@@ -1170,7 +1379,7 @@ function showDetails(row) {
   const fields = document.querySelector('#modal-fields');
   fields.replaceChildren();
   for (const [heading, keys] of DETAIL_GROUPS) {
-    const available = keys.filter(key => !(key === 'desk2_assessment' && row.workflow_stage === 'desk2_review') && row[key] !== null && row[key] !== undefined && row[key] !== '');
+    const available = keys.filter(key => !(key === 'desk2_assessment' && row.workflow_stage === 'desk2_review') && !(key === 'desk1_verification_report' && row.workflow_stage === 'desk1_intake') && row[key] !== null && row[key] !== undefined && row[key] !== '');
     if (!available.length) continue;
     const section = document.createElement('section'); section.className = `detail-section${heading === 'Desk notes and decisions' ? ' workflow-notes-section' : ''}`;
     const title = document.createElement('h3'); title.textContent = heading; section.append(title);
@@ -1318,14 +1527,21 @@ function showDetails(row) {
     void loadDocumentCheckHistory(row, documentCheckTargets);
   }
   if (!detailsModal.open) detailsModal.showModal();
-  document.querySelector('#print-application').onclick = () => printApplication(row);
+  document.querySelector('#print-application').onclick = async () => {
+    if (row.workflow_stage === 'desk1_intake') await flushDesk1VerificationDraft();
+    printApplication(applicationRows.find(item => item.id === row.id) || selectedApplication || row);
+  };
   const reportPrintButton = document.querySelector('#print-credit-assessment');
   const reportFields = document.querySelector('#credit-assessment-fields');
-  const hasSavedAssessment = row.desk2_assessment && typeof row.desk2_assessment === 'object';
-  reportPrintButton.hidden = true;
-  reportPrintButton.onclick = () => {
-    const isDraft = ['desk2','admin'].includes(staffRole) && !reportFields.hidden;
-    printCreditAssessment(row, isDraft ? collectCreditAssessment() : (row.desk2_assessment || {}), isDraft);
+  const canPrintDesk1 = row.workflow_stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole) && !reportFields.hidden;
+  const canPrintDesk2 = row.workflow_stage === 'desk2_review' && ['desk2','admin'].includes(staffRole) && !reportFields.hidden;
+  reportPrintButton.hidden = !(canPrintDesk1 || canPrintDesk2);
+  reportPrintButton.textContent = canPrintDesk1 ? 'Print Desk 1 report' : 'Print Desk 2 report';
+  reportPrintButton.onclick = async () => {
+    if (canPrintDesk1) {
+      await flushDesk1VerificationDraft();
+      printDesk1VerificationReport(applicationRows.find(item => item.id === row.id) || selectedApplication || row,collectDesk1Verification());
+    } else if (canPrintDesk2) printDesk2Assessment(row,collectDesk2Assessment());
   };
 }
 
@@ -1454,6 +1670,45 @@ function printDesk2Assessment(row,report) {
   window.setTimeout(() => window.print(),80);
 }
 
+function printDesk1VerificationReport(row,report) {
+  const sheet = document.querySelector('#print-sheet');
+  sheet.replaceChildren();
+  const header = document.createElement('header'); header.className = 'print-header';
+  const logo = document.createElement('img'); logo.src = '/kemlan-logo.png'; logo.alt = 'Kemlan Financing';
+  const brand = document.createElement('div');
+  const title = document.createElement('h1'); title.textContent = 'Client relations verification report';
+  const reference = document.createElement('p'); reference.textContent = `Application ID: ${row.id}`;
+  brand.append(title,reference); header.append(logo,brand); sheet.append(header);
+  const summary = document.createElement('div'); summary.className = 'print-summary';
+  for (const [label,value] of [
+    ['Applicant',`${row.first_name || ''} ${row.middle_name || ''} ${row.last_name || ''}`.replace(/\s+/g,' ').trim()],
+    ['Submitted',dateTimeLabel(row.created_at)],
+    ['Amount requested',`JMD $${Number(row.loan_amount || 0).toLocaleString('en-JM')}`],
+    ['Report status',report._submitted_at ? 'Handed to Desk 2' : 'Draft']
+  ]) {
+    const item = document.createElement('div'); const caption = document.createElement('span'); caption.textContent = label;
+    const valueNode = document.createElement('strong'); valueNode.textContent = value; item.append(caption,valueNode); summary.append(item);
+  }
+  sheet.append(summary);
+  for (const sectionData of DESK1_FORM_SECTIONS) {
+    const section = document.createElement('section'); section.className = 'print-section print-assessment-section';
+    const heading = document.createElement('h2'); heading.textContent = sectionData.title; section.append(heading);
+    const grid = document.createElement('dl');
+    for (const field of sectionData.fields) {
+      const raw = report[field.key];
+      const display = Array.isArray(raw) ? raw.join(', ') || 'None selected' : raw === null || raw === undefined || raw === '' ? 'Not entered' : String(raw);
+      const pair = document.createElement('div'); const term = document.createElement('dt'); term.textContent = field.label;
+      const value = document.createElement('dd'); value.textContent = display; pair.append(term,value); grid.append(pair);
+    }
+    section.append(grid); sheet.append(section);
+  }
+  const footer = document.createElement('p'); footer.className = 'print-report-footer';
+  footer.textContent = `Confidential · Internal verification record · Printed ${new Date().toLocaleString('en-JM')}`;
+  sheet.append(footer);
+  document.body.classList.add('print-mode');
+  window.setTimeout(() => window.print(),80);
+}
+
 function ensureAssigneeControl(id, labelText, anchor, before = false) {
   let field = document.querySelector(`#${id}-field`);
   if (!field) {
@@ -1533,12 +1788,20 @@ function clearWorkflowDraft(row,stage) {
 }
 detailsModal.addEventListener('input',persistWorkflowDraft);
 detailsModal.addEventListener('change',persistWorkflowDraft);
-detailsModal.addEventListener('input',event => { if (event.target.closest('#credit-assessment-fields')) scheduleDesk2AssessmentSave(); });
-detailsModal.addEventListener('change',event => { if (event.target.closest('#credit-assessment-fields')) scheduleDesk2AssessmentSave(); });
+function scheduleAssessmentSaveForCurrentDesk() {
+  if (selectedApplication?.workflow_stage === 'desk1_intake') scheduleDesk1VerificationSave();
+  else if (selectedApplication?.workflow_stage === 'desk2_review') scheduleDesk2AssessmentSave();
+}
+detailsModal.addEventListener('input',event => { if (event.target.closest('#credit-assessment-fields')) scheduleAssessmentSaveForCurrentDesk(); });
+detailsModal.addEventListener('change',event => { if (event.target.closest('#credit-assessment-fields')) scheduleAssessmentSaveForCurrentDesk(); });
 
 function configureWorkflow(row) {
   const card = document.querySelector('#workflow-card');
   const stage = row.workflow_stage || 'desk1_intake';
+  const assessmentRoot = document.querySelector('#credit-assessment-fields');
+  assessmentRoot.hidden = true;
+  document.querySelector('#print-credit-assessment').hidden = true;
+  card.classList.remove('workflow-card-desk1','workflow-card-desk2');
   const roleStageMatch = (staffRole === 'desk1' && stage === 'desk1_intake') || (staffRole === 'desk2' && stage === 'desk2_review') || (staffRole === 'desk3' && stage === 'desk3_agreement') || (staffRole === 'admin' && stage === 'admin_review');
   const isDeskWorker = staffRole !== 'admin';
   const unassigned = !row.assigned_to;
@@ -1592,7 +1855,7 @@ function configureWorkflow(row) {
   rejectButton.disabled = false;
   rejectButton.textContent = 'Reject application';
   const config = {
-    desk1: ['Desk 1 · Intake review', 'Confirm the application is complete enough to review and that uploaded files are legible.', 'Transfer to Desk 2', null],
+    desk1: ['Desk 1 · Intake review', 'Complete the client relations verification report and note any document issues. The report autosaves, and missing documents do not block a transfer.', 'Transfer to Desk 2', null],
     desk2_review: ['Desk 2 assessment', 'Use the assessment form to record your review. It saves automatically, and you can send the application to Admin at any time.', 'Send to Admin', null],
     admin: ['Admin · Final decision', 'Review the application and desk notes, then record the final decision. Approved applications can go to Desk 3 for agreement and disbursement.', 'Save admin decision', 'decision'],
     desk3_agreement: ['Desk 3 · Agreement and disbursement', 'Record agreement or disbursement details if available. You can mark the loan disbursed without entering notes.', 'Mark loan as disbursed', null]
@@ -1601,12 +1864,13 @@ function configureWorkflow(row) {
   const key = staffRole === 'admin' ? stageKey : staffRole === 'desk2' ? stage : staffRole === 'desk3' ? stage : staffRole;
   const entry = config[key];
   if (!eligible || !entry) return;
-  const assessmentRoot = document.querySelector('#credit-assessment-fields');
+  const canReviewDesk1 = !row.deleted_at && stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole);
   const canReviewAssessment = !row.deleted_at && stage === 'desk2_review' && ['desk2','admin'].includes(staffRole);
-  assessmentRoot.hidden = !canReviewAssessment;
-  if (canReviewAssessment) renderDesk2Assessment(row);
-  document.querySelector('#print-credit-assessment').hidden = true;
+  assessmentRoot.hidden = !(canReviewDesk1 || canReviewAssessment);
+  if (canReviewDesk1) renderDesk1Verification(row);
+  else if (canReviewAssessment) renderDesk2Assessment(row);
   document.querySelector('#workflow-card').classList.toggle('workflow-card-desk2',stage === 'desk2_review');
+  document.querySelector('#workflow-card').classList.toggle('workflow-card-desk1',stage === 'desk1_intake');
   document.querySelector('#workflow-title').textContent = entry[0];
   const missing = missingRequiredDocuments(row);
   document.querySelector('#workflow-help').textContent = staffRole === 'admin' && missing.length
@@ -1733,6 +1997,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   }
   button.disabled = true;
   try {
+    if (rpc === 'transfer_desk1_application_to_desk2') await flushDesk1VerificationDraft();
     if (rpc === 'submit_desk2_application_to_admin') await flushDesk2AssessmentDraft();
     const response = await fetch(`${URL}/rest/v1/rpc/${rpc}`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(rpcBody) });
     const result = await response.json().catch(() => ({}));
@@ -1855,7 +2120,7 @@ loginForm.addEventListener('submit', async event => {
   finally { button.disabled = false; button.innerHTML = 'Sign in <span>→</span>'; }
 });
 
-signout.addEventListener('click', async () => { await flushDesk2AssessmentDraft(); sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; staffRole = null; setSignedIn(false); });
+signout.addEventListener('click', async () => { await flushDesk1VerificationDraft(); await flushDesk2AssessmentDraft(); sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; staffRole = null; setSignedIn(false); notificationSnapshotReady = false; seenTransferNotificationIds.clear(); });
 document.querySelector('#invite-role').addEventListener('change', event => {
   const role = event.target.value;
   const email = document.querySelector('#invite-email');
@@ -1913,7 +2178,11 @@ inviteForm.addEventListener('submit', async event => {
     button.textContent = 'Send invitation';
   }
 });
-document.querySelector('#close-modal').addEventListener('click', () => detailsModal.close());
+document.querySelector('#close-modal').addEventListener('click', async () => {
+  if (selectedApplication?.workflow_stage === 'desk1_intake') await flushDesk1VerificationDraft();
+  if (selectedApplication?.workflow_stage === 'desk2_review') await flushDesk2AssessmentDraft();
+  detailsModal.close();
+});
 detailsModal.addEventListener('click', event => { if (event.target === detailsModal) detailsModal.close(); });
 documentRequestButton.addEventListener('click', async () => {
   if (!selectedApplication) return;

@@ -439,9 +439,11 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .transfer-notification-item.is-unread{border-color:#b8e7e2;background:#effafa}
 .transfer-notification-item strong{font-size:14px}
 .transfer-notification-item span,.transfer-notification-item small{color:#607988;font-size:12px;line-height:1.45}
-.desk-transfer-toast{position:fixed;z-index:100;right:22px;bottom:22px;max-width:min(390px,calc(100vw - 32px));padding:15px 18px;border:1px solid #b8e7e2;border-radius:14px;background:#fff;color:#17384c;font-weight:700;box-shadow:0 14px 40px #122b3b35;opacity:0;transform:translateY(12px);pointer-events:none;transition:opacity .2s,transform .2s}
-.desk-transfer-toast.is-visible{opacity:1;transform:translateY(0)}
-@media(max-width:580px){.transfer-notifications-toggle{width:40px;height:40px}.transfer-notifications-panel{position:fixed;top:auto;right:12px;bottom:12px;width:calc(100vw - 24px);max-height:70vh}}
+.desk-transfer-toast{position:fixed;z-index:120;top:42%;right:0;width:min(360px,calc(100vw - 20px));padding:17px 20px;border:1px solid #b8e7e2;border-right:0;border-radius:15px 0 0 15px;background:#fff;color:#17384c;font-weight:700;line-height:1.5;box-shadow:0 14px 40px #122b3b35;opacity:0;transform:translateX(20px);pointer-events:none;transition:opacity .22s,transform .22s}
+.desk-transfer-toast.is-visible{opacity:1;transform:translateX(0)}
+.workflow-card-desk1{border-top:4px solid #0b8f96}.workflow-card-desk1 #workflow-help{line-height:1.55}
+.desk1-verification-section{scroll-margin-top:16px}.desk1-verification-section[open]>summary{color:#075b7e}
+@media(max-width:580px){.transfer-notifications-toggle{width:40px;height:40px}.transfer-notifications-panel{position:fixed;top:auto;right:12px;bottom:12px;width:calc(100vw - 24px);max-height:70vh}.desk-transfer-toast{top:92px;right:0;width:min(340px,calc(100vw - 12px));padding:14px 16px;border-radius:13px 0 0 13px;font-size:14px}}
 .currency-input-wrap{display:flex;align-items:center;min-height:46px;overflow:hidden;border:1px solid #d5e1e6;border-radius:10px;background:#fff}
 .currency-input-wrap:focus-within{outline:3px solid #0b8f9622;border-color:#0b8f96}
 .currency-input-wrap>span{padding:0 0 0 12px;color:#607988;font-size:13px;font-weight:800;white-space:nowrap}
