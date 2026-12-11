@@ -82,7 +82,7 @@ begin
   if v_role is null or v_role not in ('admin','desk2') then
     raise exception 'Only Admin or Desk 2 can transfer this application to Admin.' using errcode = '42501';
   end if;
-  if v_recommendation is not null and v_recommendation not in ('approve','decline','review') then
+  if v_recommendation is not null and v_recommendation not in ('approve','approve_with_conditions','refer','decline','review') then
     raise exception 'Choose a valid recommendation or leave it blank.' using errcode = '22023';
   end if;
   select desk_label into v_actor_label from public.admin_users where user_id = auth.uid();
@@ -107,6 +107,9 @@ begin
     set desk2_review_notes = coalesce(v_notes,desk2_review_notes),
         desk2_assessment_notes = coalesce(v_notes,desk2_assessment_notes),
         desk2_recommendation = coalesce(v_recommendation,desk2_recommendation),
+        desk2_assessment = case when desk2_assessment ? '_draft_saved_at'
+          then (desk2_assessment - '_draft_saved_at' - '_draft_saved_by') || jsonb_build_object('_submitted_at',clock_timestamp())
+          else desk2_assessment end,
         workflow_stage = 'admin_review',current_desk = 'admin',assigned_desk = 'admin',assigned_to = p_assigned_to
     where id = p_application_id;
   insert into public.application_activity(application_id,actor_id,actor_email,actor_role,action,from_stage,to_stage,notes)

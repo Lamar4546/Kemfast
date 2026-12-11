@@ -365,6 +365,9 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .workflow-card-desk2 #advance-workflow{min-height:48px;margin-top:18px;box-shadow:0 5px 14px #075b7e20}
 .workflow-card-desk2 #workflow-assignee-field{padding:12px;border:1px solid #e2ecef;border-radius:10px;background:#f8fbfc}
 .workflow-card-desk2 #workflow-error{margin:12px 0 0;padding:10px 12px;border-radius:9px;background:#fff3f1}
+.desk2-quick-section>h3{margin:0 0 14px;color:#075b7e;font-size:17px}
+.assessment-save-status{margin:0;padding:10px 12px;border:1px solid #d8e9e9;border-radius:9px;background:#f2faf8;color:#26745c;font-size:13px;font-weight:650}
+.assessment-save-status.save-error{border-color:#f0c4bd;background:#fff5f3;color:#a33c35}
 .assignee-field{display:block;margin:14px 0 6px;color:var(--admin-ink);font-size:14px;font-weight:700}.assignee-field select{display:block;width:100%;min-height:46px;margin-top:6px;border:1px solid var(--admin-line);border-radius:10px;background:#fff;color:var(--admin-ink);font:inherit;padding:10px 12px}.desk-owner-badge{display:inline-flex;align-items:center;padding:6px 10px;border-radius:999px;background:#e8f3fb;color:#075b7e;font-size:12px;font-weight:750;white-space:nowrap}.desk-owner-badge.is-unassigned{background:#f0f2f4;color:#667781}.table-card td .desk-owner-badge+small{max-width:180px;overflow-wrap:anywhere}.claim-application{width:100%;margin:0 0 8px}.table-card table{min-width:1220px}
 .status-disbursed{background:#e2f5eb;color:#14754a}
 .status-deleted{background:#e8e9ed;color:#525866}
