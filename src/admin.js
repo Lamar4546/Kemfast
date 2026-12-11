@@ -129,28 +129,82 @@ const CREDIT_ASSESSMENT_SECTIONS = [
 const REPORT_LABELS = Object.fromEntries(CREDIT_ASSESSMENT_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
 const RETIRED_REPORT_KEYS = new Set(['maximum_recommended_loan_amount']);
 const DESK2_FORM_SECTIONS = [
-  { title: 'Document review', fields: [
-    { key: 'documents_received', label: 'Documents reviewed', type: 'checks', options: ['Application and ID','TRN and address','Payslips','Bank statements','Desk 1 notes'] },
-    { key: 'document_legibility', label: 'Document legibility', type: 'select', options: ['Clear','Some issues','Unreadable','Not yet reviewed'] },
-    { key: 'document_authenticity', label: 'Authenticity review', type: 'select', options: ['No concerns found','Needs further review','Possible concerns','Not yet reviewed'] },
-    { key: 'document_findings', label: 'Document findings', type: 'textarea' }
+  { title: '1. File received and pre-check', fields: [
+    { key: 'documents_received', label: 'Items received from Desk 1', type: 'checks', options: ['Desk 1 verification report','Loan application form','Required documents'] },
+    { key: 'security_type', label: 'Security route confirmed', type: 'select', options: ['Salary deduction','Guarantor','Standing order','Collateral','Not applicable'] },
+    { key: 'preassessment_notes', label: 'Pre-check notes', type: 'textarea', hint: 'Record any missing items or points that need follow-up. This does not block a handoff.' }
   ] },
-  { title: 'Income and affordability', fields: [
+  { title: '2. Credit bureau and declaration check', fields: [
+    { key: 'credit_report_required', label: 'Credit report required', type: 'select', options: ['Yes','No'], hint: 'The source report says this is mandatory for applications over JMD $100,000.' },
+    { key: 'credit_report_obtained', label: 'Credit report obtained', type: 'select', options: ['Yes','No','Not applicable'] },
+    { key: 'credit_report_attached', label: 'Credit report attached', type: 'select', options: ['Yes','No','Not applicable'] },
+    { key: 'active_credit_facilities', label: 'Active credit facilities', type: 'number' },
+    { key: 'outstanding_debt', label: 'Outstanding debt (JMD)', type: 'currency' },
+    { key: 'monthly_debt_commitments', label: 'Monthly debt commitments (JMD)', type: 'currency' },
+    { key: 'recent_credit_enquiries', label: 'Recent credit enquiries', type: 'textarea' },
+    { key: 'highest_credit_exposure', label: 'Highest credit exposure (JMD)', type: 'currency' },
+    { key: 'credit_adverse_indicators', label: 'Credit indicators found', type: 'checks', options: ['Default history','Accounts in collections','Legal or judgment history','Write-offs','High credit utilisation','Multiple recent enquiries'] },
+    { key: 'declared_existing_loans_match', label: 'Existing loans match the application', type: 'select', options: ['Yes','No','Unable to confirm'] },
+    { key: 'declared_monthly_debt_match', label: 'Monthly debt matches the application', type: 'select', options: ['Yes','No','Unable to confirm'] },
+    { key: 'declared_defaults_match', label: 'Default history matches the application', type: 'select', options: ['Yes','No','Unable to confirm'] },
+    { key: 'declared_collections_match', label: 'Collections history matches the application', type: 'select', options: ['Yes','No','Unable to confirm'] },
+    { key: 'adverse_findings', label: 'Adverse findings and comments', type: 'textarea' }
+  ] },
+  { title: '3. Verification and document authenticity', fields: [
+    { key: 'field_verification_required', label: 'Field verification required', type: 'select', options: ['Yes','No'] },
+    { key: 'field_verification_triggers', label: 'Verification triggers', type: 'checks', options: ['Standing order repayment','No salary deduction and no acceptable guarantor','Tier 3 application','Home address unclear','Applicant works from home','Employer cannot be verified','Proof of address cannot be verified','Inconsistency between application or documents','Management requested verification'] },
+    { key: 'payslip_authenticity', label: 'Payslip authenticity', type: 'select', options: ['Pass','Fail','Pending','Not applicable'] },
+    { key: 'bank_statement_authenticity', label: 'Bank statement authenticity', type: 'select', options: ['Pass','Fail','Pending','Not applicable'] },
+    { key: 'proof_of_address_authenticity', label: 'Proof of address authenticity', type: 'select', options: ['Pass','Fail','Pending','Not applicable'] },
+    { key: 'salary_deduction_authenticity', label: 'Salary deduction form authenticity', type: 'select', options: ['Pass','Fail','Pending','Not applicable'] },
+    { key: 'authenticity_observations', label: 'Analyst observations', type: 'textarea' }
+  ] },
+  { title: '4. Employment, income and bank statements', fields: [
+    { key: 'employer_verification_reviewed', label: 'Employer verification reviewed', type: 'select', options: ['Yes','No'] },
+    { key: 'income_consistent_with_occupation', label: 'Income consistent with occupation', type: 'select', options: ['Yes','No','Unable to confirm'] },
+    { key: 'base_net_salary', label: 'Base net salary (JMD monthly)', type: 'currency' },
+    { key: 'stable_overtime', label: 'Stable overtime (JMD monthly)', type: 'currency' },
+    { key: 'other_verified_income', label: 'Other verified income (JMD monthly)', type: 'currency' },
+    { key: 'total_verified_monthly_income', label: 'Total verified monthly income (JMD)', type: 'currency' },
+    { key: 'income_comments', label: 'Income comments', type: 'textarea' },
+    { key: 'salary_review', label: 'Salary deposits', type: 'select', options: ['Consistent','Irregular','Support declared income','Unable to verify'] },
+    { key: 'financial_behaviour_indicators', label: 'Bank statement indicators', type: 'checks', options: ['Payday or microloan activity','Gambling activity','Frequent NSF charges','Returned payments','Evergreening','Survival borrowing','Large unexplained deposits','Suspicious transfers','Cash flow concerns'] },
+    { key: 'financial_behaviour', label: 'Bank statement analysis', type: 'textarea' }
+  ] },
+  { title: '5. Affordability and security', fields: [
     { key: 'verified_monthly_income', label: 'Verified monthly income (JMD)', type: 'currency' },
-    { key: 'monthly_obligations', label: 'Monthly obligations (JMD)', type: 'currency' },
-    { key: 'affordable_monthly_payment', label: 'Affordable monthly payment (JMD)', type: 'currency' },
-    { key: 'affordability_result', label: 'Affordability result', type: 'select', options: ['Affordable','Affordable with conditions','Not affordable','Needs more information'] }
+    { key: 'existing_monthly_debt', label: 'Existing monthly debt (JMD)', type: 'currency' },
+    { key: 'verified_financial_obligations', label: 'Verified financial obligations (JMD)', type: 'currency' },
+    { key: 'adjusted_disposable_income', label: 'Adjusted disposable income (JMD)', type: 'currency' },
+    { key: 'maximum_affordable_repayment', label: '40% maximum affordable repayment (JMD)', type: 'currency' },
+    { key: 'recommended_product', label: 'Recommended product', type: 'text' },
+    { key: 'affordability_outcome', label: 'Affordability outcome', type: 'select', options: ['Affordable','Affordable with conditions','Not affordable'] },
+    { key: 'salary_deduction_status', label: 'Salary deduction', type: 'select', options: ['Available','Pending','Not available'] },
+    { key: 'guarantor_status', label: 'Guarantor', type: 'select', options: ['Acceptable','Required','Not required'] },
+    { key: 'proof_of_address_status', label: 'Proof of address', type: 'select', options: ['Verified','Pending','Not verified'] },
+    { key: 'additional_security_required', label: 'Additional security required', type: 'textarea' }
   ] },
-  { title: 'Public checks and risk', fields: [
-    { key: 'public_checks_result', label: 'Public records and identity checks', type: 'select', options: ['No adverse findings','Findings need review','Unable to verify','Not yet checked'] },
-    { key: 'risk_level', label: 'Overall risk level', type: 'select', options: ['Low','Moderate','High','Needs further review'] },
-    { key: 'risk_flags', label: 'Flags for Admin to review', type: 'checks', options: ['Identity mismatch','Document concern','Income inconsistency','Undisclosed obligations','Public record concern','Other'] },
-    { key: 'risk_findings', label: 'Risk findings and source notes', type: 'textarea' }
+  { title: '6. Fraud risk and overall rating', fields: [
+    { key: 'fraud_risk_indicators', label: 'Fraud risk indicators', type: 'checks', options: ['Identity concern','Document alteration','Income inflation','Employment concern','Address concern','Undisclosed debt','Reference concern','Social media concern','Other'] },
+    { key: 'public_search_result', label: 'Public search result', type: 'select', options: ['No adverse matches found','Potential match needs review','Unable to verify','Not checked'] },
+    { key: 'public_search_notes', label: 'Public search notes and sources', type: 'textarea' },
+    { key: 'risk_score_identity', label: 'Identity risk (1–5)', type: 'select', options: ['1','2','3','4','5'] },
+    { key: 'risk_score_employment', label: 'Employment stability (1–5)', type: 'select', options: ['1','2','3','4','5'] },
+    { key: 'risk_score_capacity', label: 'Financial capacity (1–5)', type: 'select', options: ['1','2','3','4','5'] },
+    { key: 'risk_score_credit', label: 'Credit history (1–5)', type: 'select', options: ['1','2','3','4','5'] },
+    { key: 'risk_score_fraud', label: 'Fraud exposure (1–5)', type: 'select', options: ['1','2','3','4','5'] },
+    { key: 'overall_risk_classification', label: 'Overall risk classification', type: 'select', options: ['Very low','Low','Moderate','High','Very high'] },
+    { key: 'fraud_risk_notes', label: 'Risk notes', type: 'textarea' },
+    { key: 'conditions_prior_to_approval', label: 'Conditions to recommend before approval', type: 'checks', options: ['Obtain salary deduction','Confirm external loan balances','Updated payslip','Updated bank statement','Field verification','Address verification','Guarantor required','Additional identification','Management approval','Other'] }
   ] },
-  { title: 'Recommendation', fields: [
-    { key: 'recommendation', label: 'Desk 2 recommendation', type: 'select', options: ['approve','approve_with_conditions','refer','decline'], optionLabels: ['Recommend approval','Recommend approval with conditions','Refer for further review','Recommend decline'] },
+  { title: '7. Recommendation and certification', fields: [
+    { key: 'recommendation', label: 'Desk 2 recommendation', type: 'select', options: ['approve','approve_with_conditions','refer','decline'], optionLabels: ['Approve','Approve with conditions','Refer for further review','Decline'] },
     { key: 'recommended_term', label: 'Recommended term (optional)', type: 'text' },
-    { key: 'analyst_report', label: 'Summary for Admin', type: 'textarea' }
+    { key: 'analyst_report', label: 'Summary for Admin', type: 'textarea', hint: 'Summarize the applicant’s financial position, document checks, credit history, affordability, key risks, mitigating factors and your reasoning.' },
+    { key: 'analyst_name', label: 'Analyst name', type: 'text' },
+    { key: 'analyst_signature', label: 'Analyst sign-off', type: 'text' },
+    { key: 'date_completed', label: 'Date completed', type: 'date' },
+    { key: 'certification_confirmed', label: 'I completed this assessment independently using the available file and underwriting policy.', type: 'select', options: ['Yes','No'] }
   ] }
 ];
 const DESK2_REPORT_LABELS = Object.fromEntries(DESK2_FORM_SECTIONS.flatMap(section => section.fields.map(field => [field.key, field.label])));
@@ -238,14 +292,15 @@ function renderDesk2Assessment(row) {
   const heading = document.createElement('header'); heading.className = 'assessment-report-heading';
   const eyebrow = document.createElement('span'); eyebrow.textContent = 'DESK 2 · REVIEW';
   const title = document.createElement('h2'); title.textContent = 'Credit and risk assessment';
-  const hint = document.createElement('p'); hint.textContent = 'Fill in the findings as you review. Your draft saves automatically and can be resumed after signing out.';
+  const hint = document.createElement('p'); hint.textContent = 'Based on KemLan’s internal credit risk and fraud report. Complete the sections that apply; your draft saves automatically, and the application can be sent to Admin at any time.';
   const saveStatus = document.createElement('p'); saveStatus.id = 'desk2-assessment-save-status'; saveStatus.className = 'assessment-save-status'; saveStatus.setAttribute('aria-live','polite');
   saveStatus.textContent = row.desk2_assessment?._draft_saved_at ? `Draft saved ${dateTimeLabel(row.desk2_assessment._draft_saved_at)}. Continue where you left off.` : 'Draft autosave starts when you enter a response.';
   heading.append(eyebrow,title,hint,saveStatus); root.append(heading);
   const report = row.desk2_assessment || {};
-  for (const sectionData of DESK2_FORM_SECTIONS) {
-    const section = document.createElement('section'); section.className = 'assessment-report-section desk2-quick-section';
-    const title = document.createElement('h3'); title.textContent = sectionData.title; section.append(title);
+  for (const [sectionIndex,sectionData] of DESK2_FORM_SECTIONS.entries()) {
+    const section = document.createElement('details'); section.className = 'assessment-report-section desk2-quick-section';
+    section.open = sectionIndex === 0;
+    const title = document.createElement('summary'); title.textContent = sectionData.title; section.append(title);
     const grid = document.createElement('div'); grid.className = 'assessment-report-grid';
     for (const field of sectionData.fields) {
       const wrapper = document.createElement('div');
@@ -263,19 +318,20 @@ function renderDesk2Assessment(row) {
       } else {
         const label = document.createElement('label'); label.textContent = field.label; label.htmlFor = `desk2-${field.key}`;
         let input;
-        if (field.type === 'textarea') { input = document.createElement('textarea'); input.rows = 3; }
+        if (field.type === 'textarea') { input = document.createElement('textarea'); input.rows = 3; input.maxLength = 2000; }
         else if (field.type === 'select') {
           input = document.createElement('select');
           const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Select when ready'; input.append(blank);
           for (const [index,option] of field.options.entries()) { const item = document.createElement('option'); item.value = option; item.textContent = field.optionLabels?.[index] || option; input.append(item); }
-        } else { input = document.createElement('input'); input.type = field.type === 'currency' ? 'number' : 'text'; if (input.type === 'number') { input.min = '0'; input.step = '1'; input.inputMode = 'numeric'; } }
+        } else { input = document.createElement('input'); input.type = ['currency','number'].includes(field.type) ? 'number' : field.type === 'date' ? 'date' : 'text'; if (input.type === 'number') { input.min = '0'; input.step = '1'; input.inputMode = 'numeric'; } }
         input.id = `desk2-${field.key}`; input.name = field.key;
-        const saved = report[field.key];
+        const saved = report[field.key] ?? (field.key === 'credit_report_required' ? (Number(row.loan_amount || 0) > 100000 ? 'Yes' : 'No') : null);
         if (Array.isArray(saved)) input.value = saved.join(', '); else if (saved !== null && saved !== undefined && !String(saved).startsWith('_')) input.value = String(saved);
         if (field.type === 'currency') {
           const currency = document.createElement('div'); currency.className = 'currency-input-wrap';
           const prefix = document.createElement('span'); prefix.textContent = 'JMD $'; currency.append(prefix,input); wrapper.append(label,currency);
         } else wrapper.append(label,input);
+        if (field.hint) { const hint = document.createElement('small'); hint.className = 'assessment-field-hint'; hint.textContent = field.hint; wrapper.append(hint); }
       }
       grid.append(wrapper);
     }
@@ -306,7 +362,7 @@ function collectDesk2Assessment() {
     if (field.type === 'checks') result[field.key] = [...root.querySelectorAll(`input[name="${field.key}"]:checked`)].map(input => input.value);
     else {
       const value = root.querySelector(`[name="${field.key}"]`)?.value?.trim() || '';
-      result[field.key] = field.type === 'currency' && value ? Number(value) : (value || null);
+      result[field.key] = ['currency','number'].includes(field.type) && value ? Number(value) : (value || null);
     }
   }
   return result;
