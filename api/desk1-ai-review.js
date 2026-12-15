@@ -103,8 +103,17 @@ export default async function handler(req, res) {
     });
     const claude = await claudeResponse.json().catch(()=>({}));
     if (!claudeResponse.ok) {
-      console.error('Desk 1 Claude review error:',claudeResponse.status,claude?.error?.message || 'request failed');
-      return json(res,502,{error:'Claude could not prepare the review. Check the API key, model access, and Console credits.'});
+      const requestId = claudeResponse.headers.get('request-id') || claudeResponse.headers.get('x-request-id') || '';
+      const errorType = String(claude?.error?.type || '');
+      const detail = String(claude?.error?.message || 'No provider detail was returned.').replace(/[\r\n\t]+/g,' ').slice(0,360);
+      const hint = claudeResponse.status === 401 ? 'Check ANTHROPIC_API_KEY.'
+        : claudeResponse.status === 403 ? 'Check API key permissions, model access, and web search access.'
+          : claudeResponse.status === 404 ? 'Check ANTHROPIC_MODEL; the selected model may not be available to this API key.'
+            : claudeResponse.status === 429 ? 'Check Console credits, spending limits, and rate limits.'
+              : claudeResponse.status >= 500 ? 'Anthropic returned a server error; retry shortly.'
+                : 'Check the request format and selected model.';
+      console.error('Desk 1 Claude review error:',claudeResponse.status,errorType,detail,requestId);
+      return json(res,502,{error:`Claude API ${claudeResponse.status}${errorType ? ` (${errorType})` : ''}: ${detail} ${hint}`,requestId:requestId || undefined});
     }
     const reportText = (claude.content || []).filter(block=>block.type==='text').map(block=>block.text || '').join('\n\n').trim();
     if (!reportText) return json(res,502,{error:'Claude returned an empty review. Retry or complete the Desk 1 report manually.'});
