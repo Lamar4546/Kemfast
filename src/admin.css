@@ -519,4 +519,17 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .sidebar-collapsed .sidebar-nav button .nav-notification{position:absolute;top:3px;right:3px;min-width:17px;height:17px;padding:0 4px;font-size:9px}
 @media(max-width:820px){.sidebar-top{min-height:42px;padding:0 13px 8px}.sidebar-top .sidebar-brand{flex:0 1 auto}.sidebar-collapse-toggle{min-height:34px}.sidebar-collapsed .sidebar-top{justify-content:space-between;padding:0 13px 8px}.sidebar-collapsed .sidebar-top .sidebar-brand{display:flex}.sidebar-collapsed .sidebar-top .sidebar-brand img{display:block}.sidebar-collapsed .sidebar-toggle-label{display:inline}.sidebar-collapsed .sidebar-nav{display:none}}
 
+/* Give each row one clear next action and keep the detail view beside the nav. */
+.row-open-application{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 12px;border:1px solid #d5e6eb;border-radius:999px;background:#e8f4f5;color:#075b7e;font:700 12px inherit;white-space:nowrap;cursor:pointer}
+.row-open-application:hover{background:#d9eeee;border-color:#a9d5d9}
+.row-open-application[data-claim="true"]{border-color:#075b7e;background:#075b7e;color:#fff}
+.row-open-application[data-claim="true"]:hover{background:#064766}
+.row-open-application:disabled{opacity:.65;cursor:wait}
+.row-actions{min-width:145px}
+.view-dashboard .applications-column .table-card table{min-width:1280px}
+#details-modal{box-sizing:border-box;position:fixed;margin:0;width:auto;height:auto;max-width:none;max-height:none;inset:14px 14px 14px 274px;overflow:auto}
+@media(min-width:821px) and (max-width:1180px){#details-modal{left:236px}}
+@media(min-width:821px){body:has(#dashboard.sidebar-collapsed) #details-modal{left:94px}}
+@media(max-width:820px){#details-modal{inset:8px;width:auto;height:auto;max-height:none;border-radius:14px}.view-dashboard .applications-column .table-card table{min-width:1220px}}
+
 @media(min-width:701px){#dashboard.admin-workspace .stats{grid-template-columns:repeat(3,minmax(0,1fr))}}

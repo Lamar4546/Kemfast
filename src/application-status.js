@@ -9,9 +9,10 @@ const EMPTY_COUNTS = () => Object.fromEntries(APPLICATION_STATUSES.map(status =>
 
 export function applicationStatus(row) {
   if (!row || row.deleted_at) return row?.deleted_at ? 'deleted' : 'completed';
-  if (row.status === 'pending_approval') return 'processing';
-  if (row.status === 'new') return 'completed';
-  return APPLICATION_STATUSES.includes(row.status) ? row.status : 'completed';
+  const rawStatus = String(row.status || '').trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (rawStatus === 'pending_approval') return 'processing';
+  if (rawStatus === 'new') return 'completed';
+  return APPLICATION_STATUSES.includes(rawStatus) ? rawStatus : 'completed';
 }
 
 export function applicationWorkflowStage(row) {

@@ -937,6 +937,40 @@ async function refreshDashboardData() {
   finally { dashboardRefreshInProgress = false; }
 }
 
+function isDesk1IntakeQueueItem(row) {
+  return !row.deleted_at
+    && shouldShowOnMainDashboard(row)
+    && (row.current_desk || row.assigned_desk || 'desk1') === 'desk1'
+    && (row.workflow_stage || 'desk1_intake') === 'desk1_intake'
+    && !row.assigned_to;
+}
+
+async function claimDesk1Application(row, button) {
+  if (!row || !button) return;
+  button.disabled = true;
+  button.textContent = 'Claiming…';
+  try {
+    const response = await fetch(`${URL}/rest/v1/rpc/claim_application`, {
+      method:'POST',
+      headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},
+      body:JSON.stringify({p_application_id:row.id})
+    });
+    const result = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(result.message || 'Could not claim this application. Refresh and try again.');
+    await loadApplications();
+    const updated = applicationRows.find(item=>item.id === row.id) || row;
+    if (applicationStatus(updated) === 'processing' && applicationStatus(row) !== 'processing') {
+      await sendAutomaticStatusEmailIfNeeded(updated.id,'processing');
+    }
+    if (staffRole === 'desk1') setAdminPage('desk',{desk:'desk1'});
+    showDetails(updated);
+  } catch (error) {
+    window.alert(error.message || 'Could not claim this application. Please retry.');
+    button.disabled = false;
+    button.textContent = 'Claim & review';
+  }
+}
+
 async function loadApplications() {
   const response = await fetch(`${URL}/rest/v1/loan_applications?select=*&order=created_at.desc&limit=1000`, {
     headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
@@ -946,7 +980,8 @@ async function loadApplications() {
   applicationRows = applications;
   const summary = summarizeApplications(applications);
   renderNavbarNotifications(applications, summary);
-  document.querySelector('#total-count').textContent = summary.total;
+  document.querySelector('#total-count').textContent = String(staffRole === 'desk1' ? applications.filter(isDesk1IntakeQueueItem).length : summary.active);
+  document.querySelector('#total-count').closest('.stat-card').querySelector('span').textContent = staffRole === 'desk1' ? 'DESK 1 INTAKE QUEUE' : 'ACTIVE APPLICATIONS';
   document.querySelector('#pending-count').textContent = summary.counts.processing;
   document.querySelector('#approved-count').textContent = summary.counts.approved;
   const breakdownIds = { completed: 'completed', incomplete: 'incomplete', pending: 'processing', approved: 'approved', rejected: 'rejected', fraud: 'fraud', cancelled: 'cancelled', disbursed: 'disbursed' };
@@ -976,14 +1011,16 @@ async function loadApplications() {
     tr.dataset.deleted = String(Boolean(row.deleted_at));
     tr.dataset.source = source;
     tr.dataset.desk = row.current_desk || row.assigned_desk || 'desk1';
+    tr.dataset.assignedTo = row.assigned_to || '';
     const workflowStage = applicationWorkflowStage(row);
     tr.dataset.workflowStage = workflowStage;
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
-    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="completed" ${status === 'completed' ? 'selected' : ''}>Completed</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" ${status === 'disbursed' ? 'selected' : ''}>Disbursed</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<span class="workflow-stage-label">${row.deleted_at ? 'Archived record' : safe(stageLabel(workflowStage))}</span>`;
+    const desk1QueueItem = isDesk1IntakeQueueItem(row);
+    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="completed" ${status === 'completed' ? 'selected' : ''}>Completed</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" ${status === 'disbursed' ? 'selected' : ''}>Disbursed</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<button type="button" class="row-open-application"${desk1QueueItem ? ' data-claim="true"' : ''}>${desk1QueueItem ? 'Claim &amp; review' : 'Open details'}</button>`;
     const process = row.deleted_at ? 'Archived record' : stageLabel(workflowStage);
     const owner = staffDirectory.find(user => user.user_id === row.assigned_to);
-    const ownerLabel = owner ? (owner.desk_label || 'Admin') : 'Unassigned';
+    const ownerLabel = owner ? (owner.desk_label || 'Admin') : row.assigned_to === currentUserId ? (staffLane || 'You') : 'Unassigned';
     tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="desk-owner-badge ${owner ? '' : 'is-unassigned'}">${safe(ownerLabel)}</span>${owner ? `<small>${safe(owner.staff_email || '')}</small>` : ''}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
@@ -994,6 +1031,12 @@ async function loadApplications() {
     statusSelect?.addEventListener('change', event => updateApplicationStatus(row, event.target.value, event.target));
     const deleteButton = tr.querySelector('.delete-application');
     deleteButton?.addEventListener('click', event => { event.stopPropagation(); deleteApplication(row, deleteButton); });
+    const rowAction = tr.querySelector('.row-open-application');
+    rowAction?.addEventListener('click', event => {
+      event.stopPropagation();
+      if (rowAction.dataset.claim === 'true') void claimDesk1Application(row,rowAction);
+      else showDetails(row);
+    });
     body.append(tr);
   }
   filterApplications();
@@ -1014,10 +1057,11 @@ function filterApplications() {
       ? row.dataset.deleted === 'true'
       : row.dataset.deleted !== 'true' && (status === 'all' || row.dataset.status === status);
     const matchesSource = source === 'all' || row.dataset.source === source;
-    const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status));
+    const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' || row.dataset.assignedTo === currentUserId));
+    const matchesDesk1Queue = activePage !== 'dashboard' || staffRole !== 'desk1' || (row.dataset.desk === 'desk1' && row.dataset.workflowStage === 'desk1_intake' && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !((!isActiveQueueView || shouldShowOnMainDashboard({ status: row.dataset.status, deleted_at: row.dataset.deleted === 'true' })) && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
+    row.hidden = !((!isActiveQueueView || shouldShowOnMainDashboard({ status: row.dataset.status, deleted_at: row.dataset.deleted === 'true' })) && matchesDesk1Queue && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -1086,9 +1130,9 @@ function setAdminPage(page, options = {}) {
   const deskMonitor = document.querySelector('#desk-monitor-page');
   deskMonitor.hidden = page !== 'desk' || staffRole !== 'admin';
   const titles = {
-    dashboard: ['Dashboard', 'Recent applications', 'Review a submission, update its status, or print it to PDF.'],
+    dashboard: ['Dashboard', staffRole === 'desk1' ? 'New Desk 1 applications' : 'Recent applications', staffRole === 'desk1' ? 'Unclaimed intake appears here. Claim an application to move it into your assigned Desk 1 work.' : 'Review a submission, update its status, or print it to PDF.'],
     applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
-    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'Assigned applications', deskViewDescription(options.desk)],
+    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'My assigned applications', staffRole === 'desk1' ? 'Applications you claimed for Desk 1 review. New unclaimed files stay on the Dashboard.' : deskViewDescription(options.desk)],
     staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.'],
     financials: ['Financials', 'Requested loan amounts', 'Review amounts grouped by each application’s current status.']
   };
@@ -1914,14 +1958,16 @@ function configureWorkflow(row) {
     document.querySelector('#workflow-notes').insertAdjacentElement('beforebegin', claimButton);
     claimButton.addEventListener('click', async () => {
       if (!selectedApplication) return;
+      const previousStatus = applicationStatus(selectedApplication);
       claimButton.disabled = true;
       try {
         const response = await fetch(`${URL}/rest/v1/rpc/claim_application`, { method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_application_id: selectedApplication.id }) });
         const result = await response.json().catch(() => ({}));
         if (!response.ok) throw new Error(result.message || 'Could not claim this application. Apply the staff lane migration and retry.');
-        await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'processing');
         await loadApplications();
         selectedApplication = applicationRows.find(item => item.id === selectedApplication.id) || selectedApplication;
+        if (applicationStatus(selectedApplication) === 'processing' && previousStatus !== 'processing') await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'processing');
+        if (staffRole === 'desk1') setAdminPage('desk',{desk:'desk1'});
         showDetails(selectedApplication);
       } catch (error) {
         const workflowError = document.querySelector('#workflow-error'); workflowError.textContent = error.message; workflowError.hidden = false;
