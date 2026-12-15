@@ -1213,7 +1213,7 @@ function applicationViewDescription(options) {
     ? `QR code applications with ${statusLabel(options.status).toLowerCase()} status.`
     : 'Active applications from the QR code landing page. Completed files are organized on their status pages.';
   if (options.stage === 'admin_review') return 'Desk 2 credit risk and fraud assessments awaiting the administrator’s final decision.';
-  return ({ completed: 'Applications with all required documents that Desk 1 has not started reviewing yet.', incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', processing: 'Applications currently being reviewed by a desk.', approved: 'Applications approved by an administrator and moving through agreement preparation or awaiting disbursement.', rejected: 'Applications declined during administrator review.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.', disbursed: 'Loans Desk 3 has marked as disbursed.', deleted: 'Applications removed from active work and retained here for administrator audit.' })[options.status] || 'Search, review, print, and update submitted applications.';
+  return ({ completed: 'Applications with all required documents that Desk 1 has not started reviewing yet.', incomplete: 'Applicants submitted without all six required document uploads. Review missing files and request secure follow-up uploads.', processing: 'Applications currently being reviewed by a desk.', approved: 'Applications approved by an administrator and moving through agreement preparation or awaiting disbursement.', rejected: 'Applications rejected by Desk 1 or Admin. Rejection takes effect immediately and removes the file from active desk work.', fraud: 'Applications flagged as suspected fraud.', cancelled: 'Applications cancelled by an administrator.', disbursed: 'Loans Desk 3 has marked as disbursed.', deleted: 'Applications removed from active work and retained here for administrator audit.' })[options.status] || 'Search, review, print, and update submitted applications.';
 }
 function deskViewTitle(desk) { return ({ desk1: 'Desk 1 overview', desk2: 'Desk 2 overview', desk3: 'Desk 3 overview' })[desk] || 'Desk overview'; }
 function deskViewDescription(desk) { return ({ desk1: 'Monitor intake work, document checks, and staff handoffs.', desk2: 'Monitor affordability reviews, public-source findings, and recommendations.', desk3: 'Monitor agreement drafting and file completion.' })[desk] || 'Review desk workload and recent actions.'; }
@@ -2213,7 +2213,7 @@ document.querySelector('#reject-application').addEventListener('click', async ev
   const error = document.querySelector('#workflow-error');
   error.hidden = true;
   if (!notes) { error.textContent = 'Add a short reason for rejecting this application.'; error.hidden = false; return; }
-  if (!window.confirm(`Reject ${selectedApplication.first_name} ${selectedApplication.last_name}’s application? The administrator can review the decision.`)) return;
+  if (!window.confirm(`Reject ${selectedApplication.first_name} ${selectedApplication.last_name}’s application now? This takes effect immediately and does not require Admin approval.`)) return;
   const button = event.currentTarget;
   button.disabled = true;
   try {
@@ -2223,9 +2223,11 @@ document.querySelector('#reject-application').addEventListener('click', async ev
     });
     const result = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(result.message || 'Could not reject this application. Apply the Desk 1 rejection migration in Supabase, then retry.');
-    await sendRejectionEmailIfNeeded(selectedApplication.id, 'rejected');
+    const rejectedApplicationId = selectedApplication.id;
+    selectedApplication.status = 'rejected';
     await loadApplications();
     detailsModal.close();
+    await sendRejectionEmailIfNeeded(rejectedApplicationId, 'rejected');
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
   finally { button.disabled = false; }
 });
