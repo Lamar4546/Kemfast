@@ -32,6 +32,7 @@ let transferNotifications = [];
 let notificationSnapshotReady = false;
 const seenTransferNotificationIds = new Set();
 let dashboardRefreshInProgress = false;
+let desk1SlaTimer = null;
 let feedbackTimer = null;
 let applicationRows = [];
 let activityRows = [];
@@ -806,9 +807,50 @@ function setSignedIn(signedIn) {
   if (viewCompleted) viewCompleted.hidden = !signedIn || (staffRole !== 'desk1' && staffRole !== 'admin');
   if (signedIn && !notificationTimer) notificationTimer = window.setInterval(refreshDashboardData, 15000);
   if (!signedIn && notificationTimer) { window.clearInterval(notificationTimer); notificationTimer = null; }
+  if (signedIn && !desk1SlaTimer) desk1SlaTimer = window.setInterval(refreshDesk1SlaStyles, 60000);
+  if (!signedIn && desk1SlaTimer) { window.clearInterval(desk1SlaTimer); desk1SlaTimer = null; }
 }
 function dateLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium' }).format(new Date(date)); }
 function dateTimeLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date)); }
+const SLA_DAY_MS = 24 * 60 * 60 * 1000;
+const SLA_HOUR_MS = 60 * 60 * 1000;
+const SLA_OPEN_MS = 8.5 * SLA_HOUR_MS;
+const SLA_CLOSE_MS = 16.5 * SLA_HOUR_MS;
+function jamaicaWallTime(date) {
+  const parts = new Intl.DateTimeFormat('en-US',{timeZone:'America/Jamaica',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(date);
+  const value = Object.fromEntries(parts.map(part=>[part.type,part.value]));
+  return Date.UTC(Number(value.year),Number(value.month)-1,Number(value.day),Number(value.hour),Number(value.minute),Number(value.second));
+}
+function businessHoursElapsed(startValue, endValue = Date.now()) {
+  const start = new Date(startValue);
+  const end = new Date(endValue);
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) return 0;
+  const localStart = jamaicaWallTime(start);
+  const localEnd = jamaicaWallTime(end);
+  let elapsed = 0;
+  for (let day = Math.floor(localStart / SLA_DAY_MS) * SLA_DAY_MS; day <= localEnd && elapsed < 48 * SLA_HOUR_MS; day += SLA_DAY_MS) {
+    const weekday = new Date(day).getUTCDay();
+    if (weekday === 0 || weekday === 6) continue;
+    const overlapStart = Math.max(localStart,day + SLA_OPEN_MS);
+    const overlapEnd = Math.min(localEnd,day + SLA_CLOSE_MS);
+    if (overlapEnd > overlapStart) elapsed += overlapEnd - overlapStart;
+  }
+  return elapsed / SLA_HOUR_MS;
+}
+function refreshDesk1SlaStyles() {
+  document.querySelectorAll('#applications-body tr[data-desk1-sla-start]').forEach(row=>{
+    const hours = businessHoursElapsed(row.dataset.desk1SlaStart);
+    if (hours < 24) {
+      row.classList.remove('desk1-sla-overdue');
+      row.classList.add('desk1-sla-new');
+      row.style.setProperty('--sla-alpha',String(Math.max(0,0.16 * (1 - hours / 24))));
+    } else {
+      row.classList.remove('desk1-sla-new');
+      row.classList.add('desk1-sla-overdue');
+      row.style.setProperty('--sla-alpha',String(Math.min(0.34,0.12 + ((hours - 24) / 24) * 0.22)));
+    }
+  });
+}
 function safe(value) { const span = document.createElement('span'); span.textContent = value ?? ''; return span.innerHTML; }
 function applicationSource(row) {
   if (row.application_source === 'qr' || row.application_source === 'website') return row.application_source;
@@ -857,7 +899,10 @@ function showTransferToast(item) {
     document.body.append(toast);
   }
   const applicant = applicationRows.find(row => row.id === item.application_id);
-  toast.textContent = `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk. Open the bell to find it later.`;
+  const overdueAlert = /not claimed within 24 business hours|not completed or transferred within 3 business days/i.test(item.message || '');
+  toast.textContent = overdueAlert
+    ? `${item.message} Open the bell to review this alert later.`
+    : `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk. Open the bell to find it later.`;
   toast.classList.add('is-visible');
   window.clearTimeout(toast.dismissTimer);
   toast.dismissTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 6500);
@@ -937,15 +982,16 @@ async function refreshDashboardData() {
   finally { dashboardRefreshInProgress = false; }
 }
 
-function isDesk1IntakeQueueItem(row) {
+function isUnassignedDeskQueueItem(row, role = staffRole) {
+  const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
   return !row.deleted_at
     && shouldShowOnMainDashboard(row)
-    && (row.current_desk || row.assigned_desk || 'desk1') === 'desk1'
-    && (row.workflow_stage || 'desk1_intake') === 'desk1_intake'
+    && (row.current_desk || row.assigned_desk || 'desk1') === role
+    && applicationWorkflowStage(row) === stageByRole[role]
     && !row.assigned_to;
 }
 
-async function claimDesk1Application(row, button) {
+async function claimDeskApplication(row, button) {
   if (!row || !button) return;
   button.disabled = true;
   button.textContent = 'Claiming…';
@@ -962,7 +1008,7 @@ async function claimDesk1Application(row, button) {
     if (applicationStatus(updated) === 'processing' && applicationStatus(row) !== 'processing') {
       await sendAutomaticStatusEmailIfNeeded(updated.id,'processing');
     }
-    if (staffRole === 'desk1') setAdminPage('desk',{desk:'desk1'});
+    if (['desk1','desk2','desk3'].includes(staffRole)) setAdminPage('desk',{desk:staffRole});
     showDetails(updated);
   } catch (error) {
     window.alert(error.message || 'Could not claim this application. Please retry.');
@@ -980,8 +1026,9 @@ async function loadApplications() {
   applicationRows = applications;
   const summary = summarizeApplications(applications);
   renderNavbarNotifications(applications, summary);
-  document.querySelector('#total-count').textContent = String(staffRole === 'desk1' ? applications.filter(isDesk1IntakeQueueItem).length : summary.active);
-  document.querySelector('#total-count').closest('.stat-card').querySelector('span').textContent = staffRole === 'desk1' ? 'DESK 1 INTAKE QUEUE' : 'ACTIVE APPLICATIONS';
+  const isDeskRole = ['desk1','desk2'].includes(staffRole);
+  document.querySelector('#total-count').textContent = String(isDeskRole ? applications.filter(row=>isUnassignedDeskQueueItem(row,staffRole)).length : summary.active);
+  document.querySelector('#total-count').closest('.stat-card').querySelector('span').textContent = isDeskRole ? `DESK ${staffRole.slice(-1)} QUEUE` : 'ACTIVE APPLICATIONS';
   document.querySelector('#pending-count').textContent = summary.counts.processing;
   document.querySelector('#approved-count').textContent = summary.counts.approved;
   const breakdownIds = { completed: 'completed', incomplete: 'incomplete', pending: 'processing', approved: 'approved', rejected: 'rejected', fraud: 'fraud', cancelled: 'cancelled', disbursed: 'disbursed' };
@@ -1014,10 +1061,13 @@ async function loadApplications() {
     tr.dataset.assignedTo = row.assigned_to || '';
     const workflowStage = applicationWorkflowStage(row);
     tr.dataset.workflowStage = workflowStage;
+    if (tr.dataset.desk === 'desk1' && workflowStage === 'desk1_intake' && shouldShowOnMainDashboard(row)) {
+      tr.dataset.desk1SlaStart = row.assigned_to ? (row.desk1_claimed_at || row.created_at) : row.created_at;
+    }
     tr.dataset.submitted = localDateKey(row.created_at);
     const reference = String(row.id || '').slice(0, 8).toUpperCase();
-    const desk1QueueItem = isDesk1IntakeQueueItem(row);
-    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="completed" ${status === 'completed' ? 'selected' : ''}>Completed</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" ${status === 'disbursed' ? 'selected' : ''}>Disbursed</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<button type="button" class="row-open-application"${desk1QueueItem ? ' data-claim="true"' : ''}>${desk1QueueItem ? 'Claim &amp; review' : 'Open details'}</button>`;
+    const deskQueueItem = isUnassignedDeskQueueItem(row);
+    const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="completed" ${status === 'completed' ? 'selected' : ''}>Completed</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" ${status === 'disbursed' ? 'selected' : ''}>Disbursed</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<button type="button" class="row-open-application"${deskQueueItem ? ' data-claim="true"' : ''}>${deskQueueItem ? 'Claim application' : 'Open details'}</button>`;
     const process = row.deleted_at ? 'Archived record' : stageLabel(workflowStage);
     const owner = staffDirectory.find(user => user.user_id === row.assigned_to);
     const ownerLabel = owner ? (owner.desk_label || 'Admin') : row.assigned_to === currentUserId ? (staffLane || 'You') : 'Unassigned';
@@ -1034,12 +1084,13 @@ async function loadApplications() {
     const rowAction = tr.querySelector('.row-open-application');
     rowAction?.addEventListener('click', event => {
       event.stopPropagation();
-      if (rowAction.dataset.claim === 'true') void claimDesk1Application(row,rowAction);
+      if (rowAction.dataset.claim === 'true') void claimDeskApplication(row,rowAction);
       else showDetails(row);
     });
     body.append(tr);
   }
   filterApplications();
+  refreshDesk1SlaStyles();
 }
 
 function filterApplications() {
@@ -1058,10 +1109,11 @@ function filterApplications() {
       : row.dataset.deleted !== 'true' && (status === 'all' || row.dataset.status === status);
     const matchesSource = source === 'all' || row.dataset.source === source;
     const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' || row.dataset.assignedTo === currentUserId));
-    const matchesDesk1Queue = activePage !== 'dashboard' || staffRole !== 'desk1' || (row.dataset.desk === 'desk1' && row.dataset.workflowStage === 'desk1_intake' && row.dataset.assignedTo === '');
+    const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
+    const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !((!isActiveQueueView || shouldShowOnMainDashboard({ status: row.dataset.status, deleted_at: row.dataset.deleted === 'true' })) && matchesDesk1Queue && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
+    row.hidden = !((!isActiveQueueView || shouldShowOnMainDashboard({ status: row.dataset.status, deleted_at: row.dataset.deleted === 'true' })) && matchesStaffQueue && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
@@ -1130,7 +1182,7 @@ function setAdminPage(page, options = {}) {
   const deskMonitor = document.querySelector('#desk-monitor-page');
   deskMonitor.hidden = page !== 'desk' || staffRole !== 'admin';
   const titles = {
-    dashboard: ['Dashboard', staffRole === 'desk1' ? 'New Desk 1 applications' : 'Recent applications', staffRole === 'desk1' ? 'Unclaimed intake appears here. Claim an application to move it into your assigned Desk 1 work.' : 'Review a submission, update its status, or print it to PDF.'],
+    dashboard: ['Dashboard', ['desk1','desk2'].includes(staffRole) ? `New Desk ${staffRole.slice(-1)} applications` : 'Recent applications', ['desk1','desk2'].includes(staffRole) ? `Unclaimed applications for Desk ${staffRole.slice(-1)} appear here. Claim one to move it into your assigned work.` : 'Review a submission, update its status, or print it to PDF.'],
     applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
     desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'My assigned applications', staffRole === 'desk1' ? 'Applications you claimed for Desk 1 review. New unclaimed files stay on the Dashboard.' : deskViewDescription(options.desk)],
     staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.'],
@@ -2032,10 +2084,11 @@ function configureWorkflow(row) {
   document.querySelector('#advance-workflow').disabled = false;
   const handoffRole = stage === 'desk1_intake' ? 'desk2' : stage === 'desk2_review' ? 'admin' : staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(document.querySelector('#workflow-choice').value) ? 'desk3' : null;
   const handoffAnchor = document.querySelector('#advance-workflow');
-  const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'desk2' ? 'Assign to a Desk 2 employee (optional)' : handoffRole === 'admin' ? 'Assign to an administrator (optional)' : 'Assign to a Desk 3 employee (optional)', handoffAnchor, true);
+  const desk2TeamHandoff = handoffRole === 'desk2';
+  const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'admin' ? 'Assign to an administrator (optional)' : 'Assign to a Desk 3 employee (optional)', handoffAnchor, true);
   const handoffField = document.querySelector('#workflow-assignee-field');
-  handoffField.hidden = !handoffRole;
-  if (handoffRole) populateAssigneeSelect(handoffSelect, handoffRole, '');
+  handoffField.hidden = !handoffRole || desk2TeamHandoff;
+  if (handoffRole && !desk2TeamHandoff) populateAssigneeSelect(handoffSelect, handoffRole, '');
   const choice = document.querySelector('#workflow-choice');
   const choiceLabel = document.querySelector('#workflow-choice-label');
   const amountLabel = document.querySelector('#workflow-amount-label');
@@ -2115,7 +2168,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   const selected = document.querySelector('#workflow-choice').value;
   const stage = selectedApplication.workflow_stage || 'desk1_intake';
   const assigneeSelect = document.querySelector('#workflow-assignee');
-  const assignedTo = assigneeSelect?.value || null;
+  const assignedTo = stage === 'desk1_intake' ? null : (assigneeSelect?.value || null);
   let rpc;
   let rpcBody;
   if (stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole)) {

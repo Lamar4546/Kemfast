@@ -532,5 +532,17 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 @media(min-width:821px) and (max-width:1180px){#details-modal[open]{left:220px!important;width:calc(100vw - 220px)!important}}
 @media(min-width:821px){body:has(#dashboard.sidebar-collapsed) #details-modal[open]{left:78px!important;width:calc(100vw - 78px)!important}}
 @media(max-width:820px){#details-modal[open]{inset:0!important;width:100vw!important;height:100vh!important;height:100dvh!important;border-radius:0}.view-dashboard .applications-column .table-card table{min-width:1220px}}
+.detail-actions{max-height:calc(100dvh - 126px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#aabcc8 #edf2f4;padding-right:5px}
+.detail-actions::-webkit-scrollbar,.sidebar-nav::-webkit-scrollbar{width:8px}
+.detail-actions::-webkit-scrollbar-track{border-radius:99px;background:#edf2f4}
+.detail-actions::-webkit-scrollbar-thumb{border:2px solid #edf2f4;border-radius:99px;background:#aabcc8}
+.detail-actions::-webkit-scrollbar-thumb:hover{background:#829aa8}
+#applications-body tr.desk1-sla-new:not(:hover){background-color:rgba(20,150,82,var(--sla-alpha,0))}
+#applications-body tr.desk1-sla-overdue:not(:hover){background-color:rgba(221,66,77,var(--sla-alpha,.12))}
+.admin-sidebar{font-size:13px}
+.sidebar-nav{gap:3px}
+.sidebar-nav .nav-caption{padding-top:13px;padding-bottom:5px;font-size:10px}
+.sidebar-nav button{min-height:42px;padding-inline:16px;gap:10px;font-size:13px}
+.sidebar-heading{padding-top:12px;padding-bottom:16px;font-size:18px}
 
 @media(min-width:701px){#dashboard.admin-workspace .stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
