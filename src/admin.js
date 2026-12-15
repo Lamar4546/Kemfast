@@ -1005,15 +1005,17 @@ async function claimDeskApplication(row, button) {
     if (!response.ok) throw new Error(result.message || 'Could not claim this application. Refresh and try again.');
     await loadApplications();
     const updated = applicationRows.find(item=>item.id === row.id) || row;
+    if (['desk1','desk2','desk3'].includes(staffRole)) {
+      setAdminPage('desk',{desk:staffRole});
+      if (detailsModal.open) detailsModal.close();
+    }
     if (applicationStatus(updated) === 'processing' && applicationStatus(row) !== 'processing') {
       await sendAutomaticStatusEmailIfNeeded(updated.id,'processing');
     }
-    if (['desk1','desk2','desk3'].includes(staffRole)) setAdminPage('desk',{desk:staffRole});
-    showDetails(updated);
   } catch (error) {
     window.alert(error.message || 'Could not claim this application. Please retry.');
     button.disabled = false;
-    button.textContent = 'Claim & review';
+    button.textContent = 'Claim application';
   }
 }
 
@@ -2005,26 +2007,10 @@ function configureWorkflow(row) {
   let claimButton = document.querySelector('#claim-application');
   if (!claimButton) {
     claimButton = document.createElement('button');
-    claimButton.id = 'claim-application'; claimButton.type = 'button'; claimButton.className = 'button button-outline claim-application';
+    claimButton.id = 'claim-application'; claimButton.type = 'button'; claimButton.className = 'button button-primary claim-application';
     claimButton.textContent = 'Claim application';
-    document.querySelector('#workflow-notes').insertAdjacentElement('beforebegin', claimButton);
-    claimButton.addEventListener('click', async () => {
-      if (!selectedApplication) return;
-      const previousStatus = applicationStatus(selectedApplication);
-      claimButton.disabled = true;
-      try {
-        const response = await fetch(`${URL}/rest/v1/rpc/claim_application`, { method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_application_id: selectedApplication.id }) });
-        const result = await response.json().catch(() => ({}));
-        if (!response.ok) throw new Error(result.message || 'Could not claim this application. Apply the staff lane migration and retry.');
-        await loadApplications();
-        selectedApplication = applicationRows.find(item => item.id === selectedApplication.id) || selectedApplication;
-        if (applicationStatus(selectedApplication) === 'processing' && previousStatus !== 'processing') await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'processing');
-        if (staffRole === 'desk1') setAdminPage('desk',{desk:'desk1'});
-        showDetails(selectedApplication);
-      } catch (error) {
-        const workflowError = document.querySelector('#workflow-error'); workflowError.textContent = error.message; workflowError.hidden = false;
-      } finally { claimButton.disabled = false; }
-    });
+    document.querySelector('#workflow-help').insertAdjacentElement('afterend', claimButton);
+    claimButton.addEventListener('click', () => { if (selectedApplication) void claimDeskApplication(selectedApplication,claimButton); });
   }
   claimButton.hidden = !availableForDesk || !unassigned;
   const workerInputs = [...card.querySelectorAll('textarea,select,input,button')].filter(element => element !== claimButton && element.id !== 'workflow-error');
@@ -2212,8 +2198,6 @@ document.querySelector('#reject-application').addEventListener('click', async ev
   const notes = document.querySelector('#workflow-notes').value.trim();
   const error = document.querySelector('#workflow-error');
   error.hidden = true;
-  if (!notes) { error.textContent = 'Add a short reason for rejecting this application.'; error.hidden = false; return; }
-  if (!window.confirm(`Reject ${selectedApplication.first_name} ${selectedApplication.last_name}’s application now? This takes effect immediately and does not require Admin approval.`)) return;
   const button = event.currentTarget;
   button.disabled = true;
   try {
