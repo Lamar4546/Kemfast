@@ -27,6 +27,7 @@ export default async function handler(req, res) {
   const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
   const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   const anthropicKey = process.env.ANTHROPIC_API_KEY;
+  const anthropicWorkspaceId = process.env.ANTHROPIC_WORKSPACE_ID?.trim();
   if (!base || !anonKey || !secret) return json(res,503,{error:'Secure application access is not configured on the server.'});
   if (!anthropicKey) return json(res,503,{error:'Add ANTHROPIC_API_KEY to the Vercel server environment, then redeploy.'});
   const token = (req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
@@ -97,7 +98,7 @@ export default async function handler(req, res) {
     const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5';
     const claudeResponse = await fetch('https://api.anthropic.com/v1/messages',{
       method:'POST',
-      headers:{'x-api-key':anthropicKey,'anthropic-version':'2023-06-01','content-type':'application/json'},
+      headers:{'x-api-key':anthropicKey,'anthropic-version':'2023-06-01','content-type':'application/json',...(anthropicWorkspaceId ? {'anthropic-workspace-id':anthropicWorkspaceId} : {})},
       body:JSON.stringify({model,max_tokens:2400,system:'You are a cautious document-review assistant. Provide factual, traceable observations only. Do not make or recommend credit decisions. Avoid protected/sensitive personal characteristics and unsupported adverse claims.',tools:[{type:'web_search_20250305',name:'web_search',max_uses:5}],messages:[{role:'user',content}]}),
       signal:AbortSignal.timeout(120000)
     });
@@ -106,7 +107,8 @@ export default async function handler(req, res) {
       const requestId = claudeResponse.headers.get('request-id') || claudeResponse.headers.get('x-request-id') || '';
       const errorType = String(claude?.error?.type || '');
       const detail = String(claude?.error?.message || 'No provider detail was returned.').replace(/[\r\n\t]+/g,' ').slice(0,360);
-      const hint = claudeResponse.status === 401 ? 'Check ANTHROPIC_API_KEY.'
+      const hint = /not scoped to a workspace/i.test(detail) ? 'Add ANTHROPIC_WORKSPACE_ID to Vercel and redeploy.'
+        : claudeResponse.status === 401 ? 'Check ANTHROPIC_API_KEY.'
         : claudeResponse.status === 403 ? 'Check API key permissions, model access, and web search access.'
           : claudeResponse.status === 404 ? 'Check ANTHROPIC_MODEL; the selected model may not be available to this API key.'
             : claudeResponse.status === 429 ? 'Check Console credits, spending limits, and rate limits.'
