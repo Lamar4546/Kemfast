@@ -96,13 +96,27 @@ export default async function handler(req, res) {
     const content = files.map(file=>fileBlock(file,file.bytes));
     content.push({type:'text',text:prompt});
     const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5';
-    const claudeResponse = await fetch('https://api.anthropic.com/v1/messages',{
-      method:'POST',
-      headers:{'x-api-key':anthropicKey,'anthropic-version':'2023-06-01','content-type':'application/json',...(anthropicWorkspaceId ? {'anthropic-workspace-id':anthropicWorkspaceId} : {})},
-      body:JSON.stringify({model,max_tokens:2400,system:'You are a cautious document-review assistant. Provide factual, traceable observations only. Do not make or recommend credit decisions. Avoid protected/sensitive personal characteristics and unsupported adverse claims.',tools:[{type:'web_search_20250305',name:'web_search',max_uses:5}],messages:[{role:'user',content}]}),
-      signal:AbortSignal.timeout(120000)
-    });
-    const claude = await claudeResponse.json().catch(()=>({}));
+    const claudeHeaders = {'x-api-key':anthropicKey,'anthropic-version':'2023-06-01','content-type':'application/json',...(anthropicWorkspaceId ? {'anthropic-workspace-id':anthropicWorkspaceId} : {})};
+    const claudeTools = [{type:'web_search_20250305',name:'web_search',max_uses:5}];
+    const claudeSystem = 'You are a cautious document-review assistant. Provide factual, traceable observations only. Do not make or recommend credit decisions. Avoid protected/sensitive personal characteristics and unsupported adverse claims.';
+    const messages = [{role:'user',content}];
+    let claudeResponse;
+    let claude;
+    // Sonnet 5 uses adaptive thinking by default. Keep the effort low and leave
+    // enough output budget for a useful report after thinking and web search.
+    for (let turn = 0; turn < 3; turn++) {
+      claudeResponse = await fetch('https://api.anthropic.com/v1/messages',{
+        method:'POST',
+        headers:claudeHeaders,
+        body:JSON.stringify({model,max_tokens:6000,thinking:{type:'adaptive'},output_config:{effort:'low'},system:claudeSystem,tools:claudeTools,messages}),
+        signal:AbortSignal.timeout(120000)
+      });
+      claude = await claudeResponse.json().catch(()=>({}));
+      if (!claudeResponse.ok || claude.stop_reason !== 'pause_turn') break;
+      // Anthropic can pause a long-running server-side web search. Continue by
+      // replaying the assistant's paused response exactly as returned.
+      messages.push({role:'assistant',content:claude.content || []});
+    }
     if (!claudeResponse.ok) {
       const requestId = claudeResponse.headers.get('request-id') || claudeResponse.headers.get('x-request-id') || '';
       const errorType = String(claude?.error?.type || '');
@@ -117,9 +131,19 @@ export default async function handler(req, res) {
       console.error('Desk 1 Claude review error:',claudeResponse.status,errorType,detail,requestId);
       return json(res,502,{error:`Claude API ${claudeResponse.status}${errorType ? ` (${errorType})` : ''}: ${detail} ${hint}`,requestId:requestId || undefined});
     }
-    const reportText = (claude.content || []).filter(block=>block.type==='text').map(block=>block.text || '').join('\n\n').trim();
-    if (!reportText) return json(res,502,{error:'Claude returned an empty review. Retry or complete the Desk 1 report manually.'});
-    const citations = (claude.content || []).flatMap(block=>Array.isArray(block.citations) ? block.citations : []).map(citation=>({
+    const responseBlocks = messages.slice(1).flatMap(message=>message.content || []).concat(claude.content || []);
+    const reportText = responseBlocks.filter(block=>block.type==='text').map(block=>block.text || '').join('\n\n').trim();
+    if (!reportText) {
+      const requestId = claudeResponse.headers.get('request-id') || claudeResponse.headers.get('x-request-id') || '';
+      const blockTypes = [...new Set(responseBlocks.map(block=>String(block?.type || 'unknown')))];
+      const reason = String(claude?.stop_reason || 'unknown');
+      console.error('Desk 1 Claude returned no report text:',{stop_reason:reason,block_types:blockTypes,output_tokens:claude?.usage?.output_tokens,request_id:requestId});
+      const detail = reason === 'max_tokens' ? 'Claude used its response budget before producing the report.'
+        : reason === 'pause_turn' ? 'Claude paused web research before producing the report; retry the review.'
+          : `Claude returned no readable report text (stop reason: ${reason}; response blocks: ${blockTypes.join(', ') || 'none'}).`;
+      return json(res,502,{error:`${detail} Retry or complete the Desk 1 report manually.`,requestId:requestId || undefined});
+    }
+    const citations = responseBlocks.flatMap(block=>Array.isArray(block.citations) ? block.citations : []).map(citation=>({
       title:String(citation.title || citation.url || 'Web source').slice(0,240),
       url:String(citation.url || '').slice(0,1000),
       cited_text:String(citation.cited_text || '').slice(0,1000)
