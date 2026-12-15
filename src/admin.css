@@ -477,6 +477,22 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .desk-transfer-toast.is-visible{opacity:1;transform:translateX(0)}
 .workflow-card-desk1{border-top:4px solid #0b8f96}.workflow-card-desk1 #workflow-help{line-height:1.55}
 .desk1-verification-section{scroll-margin-top:16px}.desk1-verification-section[open]>summary{color:#075b7e}
+.desk1-ai-review-panel{margin:18px 0 22px;padding:18px;border:1px solid #c9e4e4;border-left:4px solid #0b8f96;border-radius:14px;background:linear-gradient(135deg,#f3fbfa,#fff)}
+.desk1-ai-review-header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.desk1-ai-review-header h3{margin:0;color:#17384c;font-size:18px}
+.desk1-ai-review-header p{max-width:760px;margin:6px 0 0;color:#607988;line-height:1.55}
+.desk1-ai-review-button{flex-shrink:0;min-height:42px}
+.desk1-ai-review-button:disabled{opacity:.55;cursor:not-allowed}
+.desk1-ai-review-message{margin:12px 0 0;color:#607988;font-size:13px;line-height:1.5}
+.desk1-ai-review-message.save-error{color:#a83333}
+.desk1-ai-review-result:empty{display:none}
+.desk1-ai-review-result{margin-top:14px;padding-top:14px;border-top:1px solid #d8e8e8}
+.desk1-ai-review-text{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;color:#263f4e;line-height:1.6}
+.desk1-ai-review-meta{display:block;margin:10px 0 0;color:#687f8a;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.desk1-ai-sources-title{display:block;margin:14px 0 5px;color:#17384c}
+.desk1-ai-sources{margin:0;padding-left:20px;color:#607988;overflow-wrap:anywhere}
+.desk1-ai-sources a{color:#075b7e}
+@media(max-width:640px){.desk1-ai-review-panel{padding:14px}.desk1-ai-review-header{flex-direction:column}.desk1-ai-review-button{width:100%}}
 @media(max-width:580px){.transfer-notifications-toggle{width:40px;height:40px}.transfer-notifications-panel{position:fixed;top:auto;right:12px;bottom:12px;width:calc(100vw - 24px);max-height:70vh}.desk-transfer-toast{top:92px;right:0;width:min(340px,calc(100vw - 12px));padding:14px 16px;border-radius:13px 0 0 13px;font-size:14px}}
 .currency-input-wrap{display:flex;align-items:center;min-height:46px;overflow:hidden;border:1px solid #d5e1e6;border-radius:10px;background:#fff}
 .currency-input-wrap:focus-within{outline:3px solid #0b8f9622;border-color:#0b8f96}

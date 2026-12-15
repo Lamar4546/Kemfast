@@ -451,6 +451,24 @@ function renderDesk1Verification(row) {
   const saveStatus = document.createElement('p'); saveStatus.id = 'desk1-verification-save-status'; saveStatus.className = 'assessment-save-status'; saveStatus.setAttribute('aria-live','polite');
   saveStatus.textContent = report._draft_saved_at ? `Draft saved ${dateTimeLabel(report._draft_saved_at)}. Continue where you left off.` : 'Draft autosave starts when you enter a response.';
   heading.append(eyebrow,title,hint,applicant,saveStatus); root.append(heading);
+  const aiPanel = document.createElement('section'); aiPanel.className = 'desk1-ai-review-panel';
+  const aiHeader = document.createElement('div'); aiHeader.className = 'desk1-ai-review-header';
+  const aiCopy = document.createElement('div');
+  const aiTitle = document.createElement('h3'); aiTitle.textContent = 'AI-assisted evidence review';
+  const aiHint = document.createElement('p'); aiHint.textContent = 'Claude can compare the applicant’s opt-in documents with their application details and search for relevant, verifiable public sources. Review every finding and source yourself.';
+  aiCopy.append(aiTitle,aiHint);
+  const aiButton = document.createElement('button'); aiButton.type = 'button'; aiButton.className = 'button button-primary desk1-ai-review-button';
+  aiButton.textContent = report.ai_review ? 'Refresh AI review' : 'Generate AI review';
+  aiButton.disabled = row.ai_processing_consent !== true;
+  aiButton.title = aiButton.disabled ? 'The applicant did not opt in to AI-assisted review.' : '';
+  aiHeader.append(aiCopy,aiButton); aiPanel.append(aiHeader);
+  const aiMessage = document.createElement('p'); aiMessage.className = 'desk1-ai-review-message'; aiMessage.setAttribute('aria-live','polite');
+  aiMessage.textContent = aiButton.disabled ? 'AI review is unavailable because the applicant did not opt in. Continue with the manual review.' : 'AI output is a draft only; it cannot change the application status or make a lending decision.';
+  aiPanel.append(aiMessage);
+  const aiResult = document.createElement('div'); aiResult.className = 'desk1-ai-review-result'; aiPanel.append(aiResult);
+  renderDesk1AiReviewResult(aiResult,report.ai_review);
+  aiButton.addEventListener('click',()=>void runDesk1AiReview(aiButton,aiMessage,aiResult,row));
+  root.append(aiPanel);
   for (const [sectionIndex,sectionData] of DESK1_FORM_SECTIONS.entries()) {
     const section = document.createElement('details'); section.className = 'assessment-report-section desk2-quick-section desk1-verification-section'; section.open = sectionIndex === 0;
     const summary = document.createElement('summary'); summary.textContent = sectionData.title; section.append(summary);
@@ -490,6 +508,51 @@ function renderDesk1Verification(row) {
     section.append(grid); root.append(section);
   }
   root.hidden = false;
+}
+
+function renderDesk1AiReviewResult(target,review) {
+  target.replaceChildren();
+  if (!review?.report_text) return;
+  const pre = document.createElement('pre'); pre.className = 'desk1-ai-review-text'; pre.textContent = review.report_text; target.append(pre);
+  if (Array.isArray(review.documents_reviewed) && review.documents_reviewed.length) {
+    const files = document.createElement('p'); files.className = 'desk1-ai-review-meta'; files.textContent = `Files reviewed: ${review.documents_reviewed.join(', ')}`; target.append(files);
+  }
+  if (Array.isArray(review.documents_skipped) && review.documents_skipped.length) {
+    const skipped = document.createElement('p'); skipped.className = 'desk1-ai-review-meta'; skipped.textContent = `Files not analyzed (size/type limits): ${review.documents_skipped.join(', ')}`; target.append(skipped);
+  }
+  if (Array.isArray(review.citations) && review.citations.length) {
+    const heading = document.createElement('strong'); heading.className = 'desk1-ai-sources-title'; heading.textContent = 'Web sources to verify'; target.append(heading);
+    const list = document.createElement('ul'); list.className = 'desk1-ai-sources';
+    for (const source of review.citations) {
+      const item = document.createElement('li'); const link = document.createElement('a');
+      link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = source.title || source.url;
+      item.append(link); if (source.cited_text) { const excerpt = document.createElement('small'); excerpt.textContent = ` — ${source.cited_text}`; item.append(excerpt); }
+      list.append(item);
+    }
+    target.append(list);
+  }
+  const stamp = document.createElement('small'); stamp.className = 'desk1-ai-review-meta'; stamp.textContent = `Generated ${dateTimeLabel(review.generated_at)} · Staff verification required`; target.append(stamp);
+}
+
+async function runDesk1AiReview(button,message,target,row) {
+  button.disabled = true; message.textContent = 'Checking documents and gathering public-source results…'; message.classList.remove('save-error');
+  try {
+    const response = await fetch('/api/desk1-ai-review',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accessToken}`},body:JSON.stringify({applicationId:row.id})});
+    const result = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(result.error || 'Could not generate the AI review.');
+    const saved = {...(row.desk1_verification_report || {}),ai_review:result.review};
+    row.desk1_verification_report = saved;
+    selectedApplication.desk1_verification_report = saved;
+    const stored = applicationRows.find(item=>item.id===row.id); if (stored) stored.desk1_verification_report = saved;
+    renderDesk1AiReviewResult(target,result.review);
+    message.textContent = 'Draft saved with the Desk 1 report. Verify each source and observation before transferring.';
+    button.textContent = 'Refresh AI review';
+  } catch (error) {
+    message.textContent = error.message;
+    message.classList.add('save-error');
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function collectDesk1Verification() {
@@ -652,6 +715,12 @@ function formatDesk1VerificationReport(report) {
   }
   if (report._draft_saved_at) lines.unshift(`Draft autosaved ${dateTimeLabel(report._draft_saved_at)}`);
   if (report._submitted_at) lines.unshift(`Desk 1 report handed to Desk 2 ${dateTimeLabel(report._submitted_at)}`);
+  if (report.ai_review?.report_text) {
+    lines.push('AI-assisted evidence review — staff verification required',report.ai_review.report_text);
+    if (Array.isArray(report.ai_review.citations) && report.ai_review.citations.length) lines.push('Sources to verify:',...report.ai_review.citations.map(source=>`${source.title || source.url}: ${source.url}`));
+    if (Array.isArray(report.ai_review.documents_reviewed) && report.ai_review.documents_reviewed.length) lines.push(`Files reviewed: ${report.ai_review.documents_reviewed.join(', ')}`);
+    lines.push(`AI review generated: ${dateTimeLabel(report.ai_review.generated_at)}`);
+  }
   return lines.join('\n').trim();
 }
 
@@ -1217,7 +1286,7 @@ async function deleteApplication(row, button) {
   }
 }
 
-const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk2_assessment_notes: 'Desk 2 · Findings', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent', whatsapp_document_updates_consent: 'WhatsApp missing-document follow-up consent', whatsapp_document_followup_status: 'WhatsApp follow-up status', whatsapp_document_followup_sent_at: 'WhatsApp follow-up sent', whatsapp_document_followup_error: 'WhatsApp follow-up issue' };
+const FIELD_LABELS = { created_at: 'Submitted', deleted_at: 'Moved to Deleted', status: 'Application status', workflow_stage: 'Workflow stage', assigned_desk: 'Currently assigned to', desk1_notes: 'Desk 1 · Intake notes', desk2_review_notes: 'Desk 2 · Findings and public-source checks', desk2_recommendation: 'Desk 2 · Affordability recommendation', desk2_recommended_amount: 'Desk 2 · Recommended loan amount (JMD)', desk2_assessment_notes: 'Desk 2 · Findings', admin_review_notes: 'Admin · Decision notes', admin_decision: 'Admin · Decision', desk2_final_notes: 'Desk 2 · Final-review notes', desk3_agreement_notes: 'Desk 3 · Agreement and disbursement notes', application_source: 'Application source', id: 'Application ID', first_name: 'First name', middle_name: 'Middle name', last_name: 'Last name', date_of_birth: 'Date of birth', trn: 'TRN', id_type: 'ID type', phone: 'Mobile number', other_phone: 'Other phone', email: 'Email address', home_address: 'Home address', town: 'Town / city', parish: 'Parish', residence: 'Residence', time_at_address: 'Time at this address', employment_status: 'Employment status', employment_duration: 'Employment duration', employer_name: 'Employer / business name', employer_sector: 'Employer sector', job_title: 'Job title / occupation', branch_department: 'Branch / department', company_address: 'Company / work address', company_phone: 'Company phone', supervisor_name: 'Supervisor / manager', supervisor_phone: 'Supervisor phone', salary_deduction_allowed: 'Salary deduction allowed', pay_frequency: 'Pay frequency', net_pay: 'Net pay per pay period (JMD)', next_pay_date: 'Next pay date', has_additional_income: 'Additional income', loan_amount: 'Amount requested (JMD)', loan_term: 'Preferred term', loan_purpose: 'Loan purpose', repayment_route: 'Repayment / security route', promo_code: 'Promo code', loan_explanation: 'Loan purpose explanation', has_off_payroll_loans: 'Loans not recorded on payslip', family_ref_name: 'Family reference name', family_ref_phone: 'Family reference phone', family_ref_relationship: 'Family reference relationship', family_ref_address: 'Family reference address', other_ref_name: 'Non-family reference name', other_ref_phone: 'Non-family reference phone', other_ref_relationship: 'Non-family reference relationship', other_ref_address: 'Non-family reference address', documents: 'Documents ready', terms_accepted: 'Terms and privacy accepted', marketing_consent: 'Marketing consent', ai_processing_consent: 'Optional AI review consent', whatsapp_document_updates_consent: 'WhatsApp missing-document follow-up consent', whatsapp_document_followup_status: 'WhatsApp follow-up status', whatsapp_document_followup_sent_at: 'WhatsApp follow-up sent', whatsapp_document_followup_error: 'WhatsApp follow-up issue' };
 FIELD_LABELS.desk2_assessment = 'Desk 2 · Credit and risk assessment';
 FIELD_LABELS.desk1_verification_report = 'Desk 1 · Client relations verification report';
 const DETAIL_GROUPS = [
@@ -1226,7 +1295,7 @@ const DETAIL_GROUPS = [
   ['Employment and income', ['employment_status', 'employment_duration', 'employer_name', 'employer_sector', 'job_title', 'branch_department', 'company_address', 'company_phone', 'supervisor_name', 'supervisor_phone', 'salary_deduction_allowed', 'pay_frequency', 'net_pay', 'next_pay_date', 'has_additional_income', 'has_off_payroll_loans']],
   ['Loan request', ['loan_amount', 'loan_term', 'loan_purpose', 'repayment_route', 'promo_code', 'loan_explanation']],
   ['References', ['family_ref_name', 'family_ref_phone', 'family_ref_relationship', 'family_ref_address', 'other_ref_name', 'other_ref_phone', 'other_ref_relationship', 'other_ref_address']],
-  ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent', 'whatsapp_document_updates_consent', 'whatsapp_document_followup_status', 'whatsapp_document_followup_sent_at', 'whatsapp_document_followup_error']],
+  ['Documents and consent', ['documents', 'terms_accepted', 'marketing_consent', 'ai_processing_consent', 'whatsapp_document_updates_consent', 'whatsapp_document_followup_status', 'whatsapp_document_followup_sent_at', 'whatsapp_document_followup_error']],
   ['Desk notes and decisions', ['workflow_stage', 'assigned_desk', 'desk1_notes', 'desk1_verification_report', 'desk2_review_notes', 'desk2_recommendation', 'desk2_assessment', 'desk2_assessment_notes', 'admin_review_notes', 'admin_decision', 'desk2_final_notes', 'desk3_agreement_notes', 'deleted_at']]
 ];
 const WORKFLOW_NOTE_KEYS = ['desk1_notes','desk2_review_notes','desk2_recommendation','desk2_assessment_notes','admin_review_notes','admin_decision','desk2_final_notes','desk3_agreement_notes'];
@@ -1719,6 +1788,18 @@ function printDesk1VerificationReport(row,report) {
       const value = document.createElement('dd'); value.textContent = display; pair.append(term,value); grid.append(pair);
     }
     section.append(grid); sheet.append(section);
+  }
+  const aiReview = report.ai_review || row.desk1_verification_report?.ai_review;
+  if (aiReview?.report_text) {
+    const section = document.createElement('section'); section.className = 'print-section print-assessment-section';
+    const heading = document.createElement('h2'); heading.textContent = 'AI-assisted evidence review · staff verification required';
+    const text = document.createElement('p'); text.style.whiteSpace = 'pre-wrap'; text.textContent = aiReview.report_text; section.append(heading,text);
+    if (Array.isArray(aiReview.citations) && aiReview.citations.length) {
+      const sources = document.createElement('div'); const label = document.createElement('strong'); label.textContent = 'Web sources to verify'; sources.append(label);
+      for (const citation of aiReview.citations) { const line = document.createElement('p'); line.textContent = `${citation.title || citation.url}: ${citation.url}`; sources.append(line); }
+      section.append(sources);
+    }
+    sheet.append(section);
   }
   const footer = document.createElement('p'); footer.className = 'print-report-footer';
   footer.textContent = `Confidential · Internal verification record · Printed ${new Date().toLocaleString('en-JM')}`;

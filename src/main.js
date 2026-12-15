@@ -165,6 +165,7 @@ FORM.addEventListener('submit', async event => {
   delete values.consent;
   values.marketing_consent = data.has('marketing_consent');
   values.whatsapp_document_updates_consent = data.has('whatsapp_document_updates_consent');
+  values.ai_processing_consent = data.has('ai_processing_consent');
   values.net_pay = Number(values.net_pay);
   values.loan_amount = Number(values.loan_amount);
   try {

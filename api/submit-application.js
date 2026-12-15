@@ -24,20 +24,27 @@ export default async function handler(req, res) {
     const result = await response.json().catch(() => ({}));
     if (!response.ok) {
       const message = String(result.message || result.details || '');
-      if (/whatsapp_document_updates_consent|schema cache/i.test(message)) {
+      if (/whatsapp_document_updates_consent|ai_processing_consent|schema cache/i.test(message)) {
         const retryApplication = { ...application };
-        delete retryApplication.whatsapp_document_updates_consent;
+        const removeWhatsappConsent = /whatsapp_document_updates_consent|schema cache/i.test(message);
+        const removeAiConsent = /ai_processing_consent|schema cache/i.test(message);
+        if (removeWhatsappConsent) delete retryApplication.whatsapp_document_updates_consent;
+        if (removeAiConsent) delete retryApplication.ai_processing_consent;
         const retry = await fetch(`${base}/rest/v1/loan_applications`, {
           method: 'POST',
           headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json', Prefer: 'return=minimal' },
           body: JSON.stringify(retryApplication),
           signal: AbortSignal.timeout(20000)
         });
-        if (retry.ok) return json(res, 201, { submitted: true, whatsappConsentStored: false });
+        if (retry.ok) return json(res, 201, {
+          submitted: true,
+          whatsappConsentStored: !removeWhatsappConsent,
+          aiConsentStored: !removeAiConsent
+        });
       }
       return json(res, response.status >= 500 ? 502 : response.status, { error: 'We could not save your application. Please try again, or call (876) 790-7674 for help.' });
     }
-    return json(res, 201, { submitted: true, whatsappConsentStored: true });
+    return json(res, 201, { submitted: true, whatsappConsentStored: true, aiConsentStored: true });
   } catch {
     return json(res, 502, { error: 'We could not reach the application service. Please check your connection and try again, or call (876) 790-7674 for help.' });
   }

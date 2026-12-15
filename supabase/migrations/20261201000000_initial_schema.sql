@@ -54,7 +54,8 @@ create table if not exists public.loan_applications (
   documents text[] not null default '{}',
   uploaded_documents jsonb not null default '[]'::jsonb check (jsonb_typeof(uploaded_documents) = 'array'),
   terms_accepted boolean not null default true,
-  marketing_consent boolean not null default false
+  marketing_consent boolean not null default false,
+  ai_processing_consent boolean not null default false
 );
 
 -- Upgrade the first QR-form schema if it has already been created in this project.
@@ -103,6 +104,7 @@ alter table public.loan_applications
   add column if not exists uploaded_documents jsonb not null default '[]'::jsonb,
   add column if not exists terms_accepted boolean not null default true,
   add column if not exists marketing_consent boolean not null default false,
+  add column if not exists ai_processing_consent boolean not null default false,
   add column if not exists has_off_payroll_loans text not null default 'No';
 
 alter table public.loan_applications alter column application_source set default 'website';
@@ -195,7 +197,7 @@ grant insert (
   has_off_payroll_loans, family_ref_name, family_ref_phone,
   family_ref_relationship, family_ref_address, other_ref_name, other_ref_phone,
   other_ref_relationship, other_ref_address, documents, uploaded_documents,
-  terms_accepted, marketing_consent
+  terms_accepted, marketing_consent, ai_processing_consent
 ) on public.loan_applications to anon, authenticated;
 grant select on public.loan_applications to authenticated;
 grant update (status) on public.loan_applications to authenticated;

@@ -4,6 +4,9 @@
   "rewrites": [
     { "source": "/staff", "destination": "/staff.html" }
   ],
+  "functions": {
+    "api/desk1-ai-review.js": { "maxDuration": 120 }
+  },
   "crons": [
     { "path": "/api/cron/applicant-emails", "schedule": "0 14 * * *" }
   ]
