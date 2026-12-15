@@ -43,14 +43,12 @@ export default async function handler(req, res) {
     if (!['admin','desk1'].includes(staffRole)) return json(res,403,{error:'Only Desk 1 and Admin can prepare this review.'});
 
     const query = new URLSearchParams({
-      select:'id,first_name,middle_name,last_name,date_of_birth,employer_name,job_title,town,parish,net_pay,pay_frequency,loan_amount,ai_processing_consent,uploaded_documents,desk1_verification_report,workflow_stage,current_desk,deleted_at',
+      select:'id,first_name,middle_name,last_name,date_of_birth,employer_name,job_title,town,parish,net_pay,pay_frequency,loan_amount,uploaded_documents,desk1_verification_report,workflow_stage,current_desk,deleted_at',
       id:`eq.${applicationId}`, limit:'1'
     });
     const [application] = await readJson(await fetch(`${base}/rest/v1/loan_applications?${query}`,{headers:authHeaders}));
     if (!application || application.deleted_at) return json(res,404,{error:'Application not found in your staff workspace.'});
-    if (application.workflow_stage !== 'desk1_intake' || application.current_desk !== 'desk1') return json(res,409,{error:'Run the Desk 1 review while the application is at Desk 1 intake.'});
-    if (application.ai_processing_consent !== true) return json(res,409,{error:'The applicant has not opted in to AI-assisted review. Continue with the manual Desk 1 review.'});
-
+    if ((application.workflow_stage || 'desk1_intake') !== 'desk1_intake' || application.current_desk !== 'desk1') return json(res,409,{error:'Run the Desk 1 review while the application is at Desk 1 intake.'});
     let metadataChecks = [];
     const checksQuery = new URLSearchParams({select:'document_name,result,checked_at',application_id:`eq.${applicationId}`,order:'checked_at.desc',limit:'20'});
     const checksResponse = await fetch(`${base}/rest/v1/application_document_checks?${checksQuery}`,{headers:authHeaders});
