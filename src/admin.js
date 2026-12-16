@@ -1109,7 +1109,9 @@ function filterApplications() {
     // For staff, ownership is the source of truth for My assigned applications.
     // Do not require the desk label to match too: older handoffs can leave the
     // compatibility assigned_desk value stale even when assigned_to is correct.
-    const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' ? rowDesk === activeDesk : row.dataset.assignedTo === currentUserId));
+    const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin'
+      ? rowDesk === activeDesk
+      : rowDesk === activeDesk && (!row.dataset.assignedTo || row.dataset.assignedTo === currentUserId)));
     const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
     const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
@@ -1185,7 +1187,7 @@ function setAdminPage(page, options = {}) {
   const titles = {
     dashboard: ['Dashboard', ['desk1','desk2'].includes(staffRole) ? `New Desk ${staffRole.slice(-1)} applications` : 'Recent applications', ['desk1','desk2'].includes(staffRole) ? `Unclaimed applications for Desk ${staffRole.slice(-1)} appear here. Claim one to move it into your assigned work.` : 'Review a submission, update its status, or print it to PDF.'],
     applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
-    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'My assigned applications', staffRole === 'desk1' ? 'Applications you claimed for Desk 1 review. New unclaimed files stay on the Dashboard.' : deskViewDescription(options.desk)],
+    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, `Desk ${String(options.desk || '').slice(-1)} applications`, `Unclaimed applications for Desk ${String(options.desk || '').slice(-1)} are available to claim here. Applications claimed by you stay in this list; another employee’s claimed work is private to them.`],
     staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.'],
     financials: ['Financials', 'Requested loan amounts', 'Review amounts grouped by each application’s current status.']
   };
