@@ -1106,7 +1106,10 @@ function filterApplications() {
       : row.dataset.deleted !== 'true' && (status === 'all' || row.dataset.status === status);
     const matchesSource = source === 'all' || row.dataset.source === source;
     const rowDesk = row.dataset.desk || row.dataset.assignedDesk;
-    const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' ? rowDesk === activeDesk : row.dataset.assignedTo === currentUserId && rowDesk === activeDesk));
+    // For staff, ownership is the source of truth for My assigned applications.
+    // Do not require the desk label to match too: older handoffs can leave the
+    // compatibility assigned_desk value stale even when assigned_to is correct.
+    const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' ? rowDesk === activeDesk : row.dataset.assignedTo === currentUserId));
     const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
     const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;

@@ -526,6 +526,8 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .row-open-application[data-claim="true"]:hover{background:#064766}
 .row-open-application:disabled{opacity:.65;cursor:wait}
 .row-actions{min-width:145px}
+.table-card td:nth-child(9){min-width:104px;white-space:nowrap}
+.table-card td:nth-child(9) .status-badge{white-space:nowrap;word-break:normal;overflow-wrap:normal}
 .view-dashboard .applications-column .table-card table{min-width:1280px}
 #details-modal[open]{box-sizing:border-box;position:fixed!important;display:flex;flex-direction:column;top:0!important;right:0!important;bottom:0!important;left:238px!important;width:calc(100vw - 238px)!important;height:100vh!important;height:100dvh!important;max-width:none!important;max-height:100vh!important;max-height:100dvh!important;margin:0!important;overflow:hidden;border-radius:0 0 0 14px}
 #details-modal[open] .detail-layout{flex:1 1 auto;min-height:0;overflow:auto;align-content:start}
