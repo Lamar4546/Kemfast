@@ -999,6 +999,9 @@ async function claimDeskApplication(row, button) {
     if (!response.ok) throw new Error(result.message || 'Could not claim this application. Refresh and try again.');
     await loadApplications();
     const updated = applicationRows.find(item=>item.id === row.id) || row;
+    if (updated.assigned_to !== currentUserId) {
+      throw new Error('The application is not showing as claimed by your account yet. Refresh the dashboard and try claiming it again.');
+    }
     if (['desk1','desk2','desk3'].includes(staffRole)) {
       setAdminPage('desk',{desk:staffRole});
       if (detailsModal.open) detailsModal.close();
@@ -1106,12 +1109,12 @@ function filterApplications() {
       : row.dataset.deleted !== 'true' && (status === 'all' || row.dataset.status === status);
     const matchesSource = source === 'all' || row.dataset.source === source;
     const rowDesk = row.dataset.desk || row.dataset.assignedDesk;
-    // For staff, ownership is the source of truth for My assigned applications.
-    // Do not require the desk label to match too: older handoffs can leave the
-    // compatibility assigned_desk value stale even when assigned_to is correct.
+    // The Desk 1/2/3 dashboard is the shared unclaimed team queue. A desk's
+    // personal page shows only applications claimed by the signed-in employee.
+    // Ownership is authoritative; desk labels can be stale on legacy handoffs.
     const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin'
       ? rowDesk === activeDesk
-      : rowDesk === activeDesk && (!row.dataset.assignedTo || row.dataset.assignedTo === currentUserId)));
+      : row.dataset.assignedTo === currentUserId));
     const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
     const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
@@ -1187,7 +1190,7 @@ function setAdminPage(page, options = {}) {
   const titles = {
     dashboard: ['Dashboard', ['desk1','desk2'].includes(staffRole) ? `New Desk ${staffRole.slice(-1)} applications` : 'Recent applications', ['desk1','desk2'].includes(staffRole) ? `Unclaimed applications for Desk ${staffRole.slice(-1)} appear here. Claim one to move it into your assigned work.` : 'Review a submission, update its status, or print it to PDF.'],
     applications: ['Applications', applicationViewTitle(options), applicationViewDescription(options)],
-    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, `Desk ${String(options.desk || '').slice(-1)} applications`, `Unclaimed applications for Desk ${String(options.desk || '').slice(-1)} are available to claim here. Applications claimed by you stay in this list; another employee’s claimed work is private to them.`],
+    desk: staffRole === 'admin' ? [`Desk ${String(options.desk || '').slice(-1)} activity`, deskViewTitle(options.desk), deskViewDescription(options.desk)] : [`Desk ${String(options.desk || '').slice(-1)} workspace`, 'My claimed applications', `Applications claimed by you for Desk ${String(options.desk || '').slice(-1)} review appear here. New unclaimed applications stay on the shared Dashboard.`],
     staff: ['Staff users', 'Staff users', 'Invite team members and review their assigned dashboard roles.'],
     financials: ['Financials', 'Requested loan amounts', 'Review amounts grouped by each application’s current status.']
   };
