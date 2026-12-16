@@ -316,7 +316,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .detail-section .modal-field{padding:9px 0;border-bottom:1px solid #f0f2f3}
 .detail-section .modal-field span{font-size:11px;letter-spacing:.03em}
 .detail-section .modal-field strong{font-size:13px;overflow-wrap:anywhere}
-.detail-actions{position:sticky;top:90px;align-self:start;display:grid;gap:12px}
+.detail-actions{position:sticky;top:16px;align-self:start;display:grid;gap:12px}
 .detail-action-card{padding:17px;background:#fff;border:1px solid #e4eaed;border-radius:12px;box-shadow:0 2px 5px #102b3708}
 .detail-action-card h3{margin:0 0 15px;font-size:16px}
 .detail-action-card>label{display:block;margin-bottom:6px;color:#637781;font-size:12px;font-weight:700}

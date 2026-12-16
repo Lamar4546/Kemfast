@@ -446,12 +446,10 @@ function renderDesk1Verification(row) {
   const report = row.desk1_verification_report || {};
   const heading = document.createElement('header'); heading.className = 'assessment-report-heading';
   const eyebrow = document.createElement('span'); eyebrow.textContent = 'DESK 1 · CLIENT RELATIONS VERIFICATION';
-  const title = document.createElement('h2'); title.textContent = 'Client relations verification report';
-  const hint = document.createElement('p'); hint.textContent = 'Record the applicant interview, identity and employer checks, references, red flags, and handover notes. This report autosaves. Missing documents do not prevent a transfer.';
+  const title = document.createElement('h2'); title.textContent = 'Completed Desk 1 report';
+  const hint = document.createElement('p'); hint.textContent = 'Complete the Desk 1 verification form separately, then upload the finished report here to attach it to this applicant.';
   const applicant = document.createElement('strong'); applicant.textContent = `${[row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ')} · Application ${String(row.id || '').slice(0,8).toUpperCase()} · JMD $${Number(row.loan_amount || 0).toLocaleString('en-JM')}`;
-  const saveStatus = document.createElement('p'); saveStatus.id = 'desk1-verification-save-status'; saveStatus.className = 'assessment-save-status'; saveStatus.setAttribute('aria-live','polite');
-  saveStatus.textContent = report._draft_saved_at ? `Draft saved ${dateTimeLabel(report._draft_saved_at)}. Continue where you left off.` : 'Draft autosave starts when you enter a response.';
-  heading.append(eyebrow,title,hint,applicant,saveStatus); root.append(heading);
+  heading.append(eyebrow,title,hint,applicant); root.append(heading);
   const aiPanel = document.createElement('section'); aiPanel.className = 'desk1-ai-review-panel';
   const aiHeader = document.createElement('div'); aiHeader.className = 'desk1-ai-review-header';
   const aiCopy = document.createElement('div');
@@ -468,44 +466,40 @@ function renderDesk1Verification(row) {
   renderDesk1AiReviewResult(aiResult,report.ai_review);
   aiButton.addEventListener('click',()=>void runDesk1AiReview(aiButton,aiMessage,aiResult,row));
   root.append(aiPanel);
-  for (const [sectionIndex,sectionData] of DESK1_FORM_SECTIONS.entries()) {
-    const section = document.createElement('details'); section.className = 'assessment-report-section desk2-quick-section desk1-verification-section'; section.open = sectionIndex === 0;
-    const summary = document.createElement('summary'); summary.textContent = sectionData.title; section.append(summary);
-    const grid = document.createElement('div'); grid.className = 'assessment-report-grid';
-    for (const field of sectionData.fields) {
-      const wrapper = document.createElement('div'); wrapper.className = `assessment-report-field${field.type === 'textarea' || field.type === 'checks' ? ' report-field-wide' : ''}`;
-      if (field.type === 'checks') {
-        const caption = document.createElement('strong'); caption.textContent = field.label; wrapper.append(caption);
-        const options = document.createElement('div'); options.className = 'report-check-options';
-        for (const option of field.options) {
-          const label = document.createElement('label'); const input = document.createElement('input');
-          input.type = 'checkbox'; input.name = field.key; input.value = option;
-          input.checked = Array.isArray(report[field.key]) && report[field.key].includes(option);
-          label.append(input,document.createTextNode(option)); options.append(label);
-        }
-        wrapper.append(options);
-      } else {
-        const label = document.createElement('label'); label.htmlFor = `desk1-${field.key}`; label.textContent = field.label;
-        let input;
-        if (field.type === 'textarea') { input = document.createElement('textarea'); input.rows = 3; input.maxLength = 1600; }
-        else if (field.type === 'select') {
-          input = document.createElement('select');
-          const blank = document.createElement('option'); blank.value = ''; blank.textContent = 'Select when ready'; input.append(blank);
-          for (const option of field.options) { const item = document.createElement('option'); item.value = option; item.textContent = option; input.append(item); }
-        } else {
-          input = document.createElement('input'); input.type = ['number','date'].includes(field.type) ? field.type : 'text';
-          if (input.type === 'number') { input.min = '1'; input.max = '5'; input.step = '1'; input.inputMode = 'numeric'; }
-        }
-        input.id = `desk1-${field.key}`; input.name = field.key;
-        const saved = report[field.key];
-        if (Array.isArray(saved)) input.value = saved.join(', '); else if (saved !== null && saved !== undefined) input.value = String(saved);
-        wrapper.append(label,input);
-        if (field.hint) { const note = document.createElement('small'); note.className = 'assessment-field-hint'; note.textContent = field.hint; wrapper.append(note); }
-      }
-      grid.append(wrapper);
-    }
-    section.append(grid); root.append(section);
-  }
+  const uploadCard = document.createElement('section'); uploadCard.className = 'staff-document-upload desk1-report-upload';
+  const uploadHeading = document.createElement('h3'); uploadHeading.textContent = 'Upload the completed verification report';
+  const uploadHelp = document.createElement('p'); uploadHelp.textContent = 'Attach the separately completed form as a PDF or JPG. It will be stored with this applicant and available to the next desk.';
+  const uploadControls = document.createElement('div'); uploadControls.className = 'staff-document-upload-controls desk1-report-upload-controls';
+  const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = '.pdf,.jpg,.jpeg,application/pdf,image/jpeg'; fileInput.setAttribute('aria-label','Choose completed Desk 1 report PDF or JPG');
+  const uploadButton = document.createElement('button'); uploadButton.type = 'button'; uploadButton.className = 'button button-primary'; uploadButton.textContent = 'Attach report';
+  const uploadStatus = document.createElement('p'); uploadStatus.className = 'staff-document-upload-status'; uploadStatus.setAttribute('role','status'); uploadStatus.setAttribute('aria-live','polite'); uploadStatus.hidden = true;
+  uploadButton.addEventListener('click',async()=>{
+    const file = fileInput.files?.[0];
+    if (!file) { uploadStatus.textContent = 'Choose the completed report file first.'; uploadStatus.hidden = false; return; }
+    const extension = file.name.split('.').pop().toLowerCase();
+    const validPdf = extension === 'pdf' && file.type === 'application/pdf';
+    const validJpg = ['jpg','jpeg'].includes(extension) && file.type === 'image/jpeg';
+    if (!(validPdf || validJpg)) { uploadStatus.textContent = 'The completed report must be a PDF or JPG.'; uploadStatus.hidden = false; return; }
+    if (file.size > 8 * 1024 * 1024) { uploadStatus.textContent = 'The report must be 8 MB or smaller.'; uploadStatus.hidden = false; return; }
+    uploadButton.disabled = true; uploadStatus.textContent = 'Uploading securely…'; uploadStatus.hidden = false;
+    try {
+      const signedResponse = await fetch('/api/staff-document-upload-url',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accessToken}`},body:JSON.stringify({applicationId:row.id,fileName:file.name,contentType:file.type,size:file.size,documentType:'Desk 1 verification report'})});
+      const signed = await signedResponse.json().catch(()=>({}));
+      if (!signedResponse.ok) throw new Error(signed.error || 'Could not prepare a secure upload.');
+      const stored = await fetch(signed.uploadUrl,{method:'PUT',headers:{'Content-Type':file.type,apikey:KEY,Authorization:`Bearer ${KEY}`},body:file});
+      if (!stored.ok) throw new Error('Secure storage did not accept this report.');
+      const record = {path:signed.path,name:signed.name,document_type:signed.documentType,content_type:signed.contentType,size:signed.size};
+      const attached = await fetch(`${URL}/rest/v1/rpc/append_application_document`,{method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({p_application_id:row.id,p_document:record})});
+      const result = await attached.json().catch(()=>({}));
+      if (!attached.ok) throw new Error(result.message || 'The report uploaded but could not be attached to the application. Apply the staff report upload migration.');
+      await loadApplications();
+      const refreshed = applicationRows.find(item=>item.id===row.id) || row;
+      selectedApplication = refreshed;
+      showDetails(refreshed);
+    } catch (error) { uploadStatus.textContent = error.message; uploadStatus.hidden = false; }
+    finally { uploadButton.disabled = false; }
+  });
+  uploadControls.append(fileInput,uploadButton); uploadCard.append(uploadHeading,uploadHelp,uploadControls,uploadStatus); root.append(uploadCard);
   root.hidden = false;
 }
 
@@ -1060,6 +1054,7 @@ async function loadApplications() {
     tr.dataset.deleted = String(Boolean(row.deleted_at));
     tr.dataset.source = source;
     tr.dataset.desk = row.current_desk || row.assigned_desk || 'desk1';
+    tr.dataset.assignedDesk = row.assigned_desk || row.current_desk || 'desk1';
     tr.dataset.assignedTo = row.assigned_to || '';
     const workflowStage = applicationWorkflowStage(row);
     tr.dataset.workflowStage = workflowStage;
@@ -1110,7 +1105,8 @@ function filterApplications() {
       ? row.dataset.deleted === 'true'
       : row.dataset.deleted !== 'true' && (status === 'all' || row.dataset.status === status);
     const matchesSource = source === 'all' || row.dataset.source === source;
-    const matchesDesk = !activeDesk || (row.dataset.desk === activeDesk && !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' || row.dataset.assignedTo === currentUserId));
+    const rowDesk = row.dataset.desk || row.dataset.assignedDesk;
+    const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin' ? rowDesk === activeDesk : row.dataset.assignedTo === currentUserId && rowDesk === activeDesk));
     const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
     const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
@@ -2009,7 +2005,7 @@ function configureWorkflow(row) {
     claimButton = document.createElement('button');
     claimButton.id = 'claim-application'; claimButton.type = 'button'; claimButton.className = 'button button-primary claim-application';
     claimButton.textContent = 'Claim application';
-    document.querySelector('#workflow-help').insertAdjacentElement('afterend', claimButton);
+    document.querySelector('.detail-actions').insertAdjacentElement('afterbegin', claimButton);
     claimButton.addEventListener('click', () => { if (selectedApplication) void claimDeskApplication(selectedApplication,claimButton); });
   }
   claimButton.hidden = !availableForDesk || !unassigned;
@@ -2272,14 +2268,20 @@ async function signInWithToken(token) {
     const identityResponse = await fetch(`${URL}/auth/v1/user`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!identityResponse.ok) throw new Error('Your session has expired. Please sign in again.');
     const identity = await identityResponse.json();
-    const roleResponse = await fetch(`${URL}/rest/v1/admin_users?select=role,desk_label,staff_email&user_id=eq.${encodeURIComponent(identity.id)}&limit=1`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
-    if (!roleResponse.ok) throw new Error('Could not verify staff permissions. Apply supabase/desk-workflow.sql, then sign in again.');
-    const staff = await roleResponse.json(); staffRole = staff[0]?.role; staffLane = staff[0]?.desk_label || null; currentUserId = identity.id;
+    const roleResponse = await fetch(`${URL}/rest/v1/rpc/current_staff_profile`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' });
+    if (!roleResponse.ok) {
+      const roleError = await roleResponse.json().catch(()=>({}));
+      throw new Error(roleError.message || 'Could not load your staff profile. Apply the latest Supabase staff-access migration, then sign in again.');
+    }
+    const profileRows = await roleResponse.json();
+    const profile = Array.isArray(profileRows) ? profileRows[0] : profileRows;
+    if (!profile?.user_id || profile.user_id !== identity.id) throw new Error('This account has no Kemlan staff role. Ask an administrator to assign your role in Supabase.');
+    staffRole = profile.role; staffLane = profile.desk_label || null; currentUserId = identity.id;
     if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
     if (isAdminWorkspace && staffRole !== 'admin') { window.location.replace('/staff'); return; }
     if (!isAdminWorkspace && staffRole === 'admin') { window.location.replace('/admin.html'); return; }
-    const rosterResponse = await fetch(`${URL}/rest/v1/admin_users?select=user_id,staff_email,role,desk_label,added_at&order=added_at.asc`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
-    if (!rosterResponse.ok) throw new Error('Could not load the desk staff directory. Apply the staff lanes migration in Supabase, then sign in again.');
+    const rosterResponse = await fetch(`${URL}/rest/v1/rpc/list_staff_directory`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' });
+    if (!rosterResponse.ok) throw new Error('Could not load staff access. Apply the latest Supabase staff-access migration, then sign in again.');
     staffDirectory = await rosterResponse.json();
     await loadApplications(); setSignedIn(true); setAdminPage('dashboard'); void refreshTransferNotifications();
   }

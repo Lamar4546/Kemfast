@@ -117,3 +117,5 @@ footer>span,footer>a:not(.footer-logo){
  .public-currency-field>span{padding:0 0 0 14px;color:#617985;font-size:14px;font-weight:700;white-space:nowrap}
  .public-currency-field input{min-width:0;flex:1;border:0!important;outline:0!important;box-shadow:none!important}
  .application-draft-status{margin:10px 0 14px;color:#667d87;font-size:12px;line-height:1.5}
+[hidden]{display:none!important}
+#next-button[hidden]{display:none!important}
