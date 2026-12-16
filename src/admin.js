@@ -59,22 +59,37 @@ document.querySelector('#status-filter').append(deletedFilterOption);
 const deletedDetailOption = document.createElement('option');
 deletedDetailOption.value = 'deleted'; deletedDetailOption.textContent = 'Deleted · archived'; deletedDetailOption.disabled = true;
 document.querySelector('#detail-status').append(deletedDetailOption);
-// Keep decision actions independent from the stage-specific transfer form so
-// every assigned desk can reject and Desk 1 can record either cancellation type.
+// Keep staff decisions outside the stage-specific transfer form. Reuse the
+// existing staff card when present; admin.html gets the same card dynamically.
 {
   const workflowCard = document.querySelector('#workflow-card');
   const rejectButton = document.querySelector('#reject-application');
-  const decisionCard = document.createElement('section');
-  decisionCard.id = 'staff-decision-card'; decisionCard.className = 'detail-action-card decision-action-card'; decisionCard.hidden = true;
-  const heading = document.createElement('h3'); heading.textContent = 'Application decision';
-  const cancelledByKemlan = document.createElement('button');
-  cancelledByKemlan.id = 'cancel-by-kemlan'; cancelledByKemlan.type = 'button'; cancelledByKemlan.className = 'button button-outline'; cancelledByKemlan.textContent = 'Cancelled by Kemlan';
-  const cancelledByApplicant = document.createElement('button');
-  cancelledByApplicant.id = 'cancel-by-applicant'; cancelledByApplicant.type = 'button'; cancelledByApplicant.className = 'button button-outline'; cancelledByApplicant.textContent = 'Cancelled by applicant';
-  const decisionError = document.createElement('p');
-  decisionError.id = 'staff-decision-error'; decisionError.className = 'form-error'; decisionError.setAttribute('role','alert'); decisionError.hidden = true;
-  decisionCard.append(heading, rejectButton, cancelledByKemlan, cancelledByApplicant, decisionError);
-  workflowCard.insertAdjacentElement('beforebegin', decisionCard);
+  let decisionCard = document.querySelector('#staff-decision-card');
+  if (!decisionCard) {
+    decisionCard = document.createElement('section');
+    decisionCard.id = 'staff-decision-card'; decisionCard.className = 'detail-action-card decision-action-card'; decisionCard.hidden = true;
+    const heading = document.createElement('h3'); heading.textContent = 'Application decision'; decisionCard.append(heading);
+    workflowCard.insertAdjacentElement('beforebegin', decisionCard);
+  }
+  const ensureDecisionButton = (id, label) => {
+    let button = document.querySelector(`#${id}`);
+    if (!button) {
+      button = document.createElement('button'); button.id = id; button.type = 'button';
+      button.className = id === 'reject-application' ? 'button button-danger' : 'button button-outline';
+      button.textContent = label;
+    }
+    if (!decisionCard.contains(button)) decisionCard.append(button);
+    return button;
+  };
+  ensureDecisionButton('reject-application','Reject application');
+  ensureDecisionButton('cancel-by-kemlan','Cancelled by Kemlan');
+  ensureDecisionButton('cancel-by-applicant','Cancelled by applicant');
+  let decisionError = document.querySelector('#staff-decision-error');
+  if (!decisionError) {
+    decisionError = document.createElement('p'); decisionError.id = 'staff-decision-error';
+    decisionError.className = 'form-error'; decisionError.setAttribute('role','alert'); decisionError.hidden = true;
+    decisionCard.append(decisionError);
+  } else if (!decisionCard.contains(decisionError)) decisionCard.append(decisionError);
 }
 const CREDIT_ASSESSMENT_SECTIONS = [
   { title: '1. File receipt and pre-assessment', fields: [
