@@ -1080,21 +1080,35 @@ async function loadApplications() {
   // resilient to older desk routing labels and the matching RLS policy grants
   // each staff member access only to their own assigned rows.
   if (staffRole !== 'admin' && currentUserId) {
-    const ownResponse = await fetch(`${URL}/rest/v1/rpc/list_my_assigned_applications`, {
+    let ownResponse = await fetch(`${URL}/rest/v1/rpc/list_my_assigned_applications`, {
       method:'POST',cache:'no-store',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:'{}'
     });
-    if (ownResponse.ok) {
-      const ownApplications = await ownResponse.json();
+    let ownApplications = ownResponse.ok ? await ownResponse.json() : null;
+    if (!ownResponse.ok) {
+      // Keep the personal desk usable during an RPC/schema-cache rollout when
+      // the employee row policy is already installed.
+      const fallbackQuery = new URLSearchParams({
+        select:'*',assigned_to:`eq.${currentUserId}`,deleted_at:'is.null',order:'created_at.desc',limit:'1000'
+      });
+      const fallbackResponse = await fetch(`${URL}/rest/v1/loan_applications?${fallbackQuery}`, {
+        cache:'no-store',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`}
+      });
+      if (fallbackResponse.ok) {
+        ownApplications = await fallbackResponse.json();
+        claimedApplicationsLoadError = '';
+      } else {
+        claimedApplicationsLoadError = ownResponse.status === 401 || fallbackResponse.status === 401
+          ? 'Your staff session expired. Sign in again to reload claimed applications.'
+          : `Could not load your claimed applications (Supabase ${ownResponse.status}/${fallbackResponse.status}). Apply the latest claimed-application Supabase migration and refresh.`;
+        console.warn(claimedApplicationsLoadError, await ownResponse.text().catch(()=>''), await fallbackResponse.text().catch(()=>''));
+      }
+    }
+    if (ownApplications) {
       const byId = new Map(applications.map(row=>[row.id,row]));
       ownApplications.forEach(row=>byId.set(row.id,row));
       applications.splice(0,applications.length,...byId.values());
       applications.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
       claimedApplicationsLoadError = '';
-    } else {
-      claimedApplicationsLoadError = ownResponse.status === 401
-        ? 'Your staff session expired. Sign in again to reload claimed applications.'
-        : 'Could not verify your claimed applications. Apply the latest claimed-application Supabase migration, then refresh.';
-      console.warn(claimedApplicationsLoadError, await ownResponse.text().catch(()=>''));
     }
   }
   applicationRows = applications;
@@ -1204,12 +1218,17 @@ function filterApplications() {
   const visible = matching.length;
   const empty = document.querySelector('#empty-state');
   empty.hidden = visible > 0;
-  if (rows.length && visible === 0) empty.textContent = activePage === 'dashboard'
-    ? 'No active applications. Approved, rejected, fraud, cancelled, and disbursed files are available in their status pages.'
-    : activePage === 'desk' && staffRole !== 'admin' && claimedApplicationsLoadError
-      ? claimedApplicationsLoadError
+  if (visible === 0 && activePage === 'desk' && staffRole !== 'admin' && claimedApplicationsLoadError) {
+    empty.textContent = claimedApplicationsLoadError;
+  } else if (rows.length && visible === 0) {
+    empty.textContent = activePage === 'dashboard'
+      ? 'No active unclaimed applications right now. Newly submitted applications appear here automatically.'
       : 'No applications match these filters.';
-  else empty.textContent = 'No applications yet. New submissions will appear here.';
+  } else if (!rows.length) {
+    empty.textContent = activePage === 'desk' && staffRole !== 'admin'
+      ? 'No applications are claimed by your account yet. New unclaimed applications remain on the Dashboard.'
+      : 'No applications yet. New submissions will appear here.';
+  } else empty.textContent = 'No applications match these filters.';
   const first = visible ? start + 1 : 0;
   const last = Math.min(start + PAGE_SIZE, visible);
   document.querySelector('#pagination-summary').textContent = `Showing ${first}–${last} of ${visible} applications`;
