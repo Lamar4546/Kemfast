@@ -18,6 +18,9 @@ const inviteStatus = document.querySelector('#invite-status');
 const inviteToggle = document.querySelector('#toggle-invite');
 const sidebarCollapseToggle = document.querySelector('.sidebar-collapse-toggle');
 let accessToken = null;
+let refreshToken = null;
+let accessTokenExpiresAt = 0;
+let tokenRefreshInFlight = null;
 let selectedApplication = null;
 let staffRole = null;
 let staffLane = null;
@@ -909,16 +912,23 @@ function showTransferToast(item) {
 async function refreshTransferNotifications() {
   if (!accessToken || !staffRole || !currentUserId || document.visibilityState !== 'visible') return;
   try {
+    await ensureFreshStaffToken();
     const query = new URLSearchParams({
       select:'id,application_id,target_role,target_user,message,created_at,read_at',
       or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
       order:'created_at.desc', limit:'30'
     });
-    const response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    let response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (response.status === 401 && refreshToken) {
+      await ensureFreshStaffToken(true);
+      response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    }
     if (!response.ok) {
       const list = document.querySelector('#transfer-notifications-list');
       const message = document.createElement('p'); message.className = 'transfer-notifications-empty';
-      message.textContent = `Notifications could not be loaded (Supabase ${response.status}). Apply the latest desk notifications migration, then refresh.`;
+      message.textContent = response.status === 401
+        ? 'Your staff session expired. Sign in again to reload notifications.'
+        : `Notifications could not be loaded (Supabase ${response.status}). Check staff access and the latest desk notifications migration.`;
       list?.replaceChildren(message);
       console.warn('Notification fetch failed:',response.status,await response.text().catch(()=>''));
       return;
@@ -969,7 +979,7 @@ async function refreshTransferNotifications() {
     }
   } catch (error) {
     const list = document.querySelector('#transfer-notifications-list');
-    if (list) { const message = document.createElement('p'); message.className = 'transfer-notifications-empty'; message.textContent = 'Notifications could not be reached. Check your connection and refresh.'; list.replaceChildren(message); }
+    if (list) { const message = document.createElement('p'); message.className = 'transfer-notifications-empty'; message.textContent = error.message || 'Notifications could not be reached. Check your connection and refresh.'; list.replaceChildren(message); }
     console.warn('Notification refresh failed:',error);
   }
 }
@@ -991,7 +1001,7 @@ async function refreshDashboardData() {
   if (dashboardRefreshInProgress) return;
   dashboardRefreshInProgress = true;
   try { await loadApplications(); }
-  catch (error) { console.warn('Dashboard background refresh failed:', error); }
+  catch (error) { console.warn('Dashboard background refresh failed:', error); showError(error.message || 'Dashboard updates could not be loaded.'); }
   finally { dashboardRefreshInProgress = false; }
 }
 
@@ -1037,17 +1047,26 @@ async function claimDeskApplication(row, button) {
 }
 
 async function loadApplications() {
-  const response = await fetch(`${URL}/rest/v1/loan_applications?select=*&order=created_at.desc&limit=1000`, {
+  await ensureFreshStaffToken();
+  const applicationsUrl = `${URL}/rest/v1/loan_applications?select=*&order=created_at.desc&limit=1000`;
+  const fetchApplications = () => fetch(applicationsUrl, {
     cache:'no-store',headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
   });
-  if (!response.ok) throw new Error(response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
+  let response = await fetchApplications();
+  if (response.status === 401 && refreshToken) {
+    await ensureFreshStaffToken(true);
+    response = await fetchApplications();
+  }
+  if (!response.ok) throw new Error(response.status === 401
+    ? 'Your staff session expired. Sign in again to reload applications.'
+    : response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
   // Fetch the signed-in employee’s claimed files explicitly as well. This is
   // resilient to older desk routing labels and the matching RLS policy grants
   // each staff member access only to their own assigned rows.
   if (staffRole !== 'admin' && currentUserId) {
     const ownResponse = await fetch(`${URL}/rest/v1/rpc/list_my_assigned_applications`, {
-      method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:'{}'
+      method:'POST',cache:'no-store',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:'{}'
     });
     if (ownResponse.ok) {
       const ownApplications = await ownResponse.json();
@@ -1057,7 +1076,9 @@ async function loadApplications() {
       applications.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
       claimedApplicationsLoadError = '';
     } else {
-      claimedApplicationsLoadError = 'Could not verify your claimed applications. Apply the latest claimed-application Supabase migration, then refresh.';
+      claimedApplicationsLoadError = ownResponse.status === 401
+        ? 'Your staff session expired. Sign in again to reload claimed applications.'
+        : 'Could not verify your claimed applications. Apply the latest claimed-application Supabase migration, then refresh.';
       console.warn(claimedApplicationsLoadError, await ownResponse.text().catch(()=>''));
     }
   }
@@ -2311,9 +2332,65 @@ document.addEventListener('click', event => {
   }
 });
 
-async function signInWithToken(token) {
-  accessToken = token;
+function tokenExpiryFromJwt(token) {
   try {
+    const encoded = token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
+    const payload = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4,'=')));
+    return Number(payload.exp) * 1000 || 0;
+  } catch { return 0; }
+}
+
+function saveStaffSession(session) {
+  accessToken = session.access_token;
+  refreshToken = session.refresh_token || refreshToken;
+  accessTokenExpiresAt = Number(session.expires_at) ? Number(session.expires_at) * 1000
+    : Date.now() + (Number(session.expires_in) || 3600) * 1000;
+  sessionStorage.setItem('kemlan_admin_session', accessToken);
+  if (refreshToken) sessionStorage.setItem('kemlan_admin_refresh_token', refreshToken);
+  sessionStorage.setItem('kemlan_admin_token_expiry', String(accessTokenExpiresAt));
+}
+
+async function ensureFreshStaffToken(force = false) {
+  if (!accessToken) throw new Error('Your staff session has expired. Please sign in again.');
+  if (!accessTokenExpiresAt) accessTokenExpiresAt = tokenExpiryFromJwt(accessToken);
+  if (!force && (!accessTokenExpiresAt || accessTokenExpiresAt > Date.now() + 60000)) return;
+  if (!refreshToken) {
+    if (accessTokenExpiresAt > Date.now()) return;
+    throw new Error('Your staff session has expired. Please sign in again.');
+  }
+  if (tokenRefreshInFlight) return tokenRefreshInFlight;
+  tokenRefreshInFlight = (async () => {
+    const response = await fetch(`${URL}/auth/v1/token?grant_type=refresh_token`, {
+      method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},
+      body:JSON.stringify({refresh_token:refreshToken})
+    });
+    const session = await response.json().catch(()=>({}));
+    if (!response.ok || !session.access_token) {
+      sessionStorage.removeItem('kemlan_admin_session');
+      sessionStorage.removeItem('kemlan_admin_refresh_token');
+      sessionStorage.removeItem('kemlan_admin_token_expiry');
+      accessToken = null; refreshToken = null; accessTokenExpiresAt = 0;
+      staffRole = null; currentUserId = null; setSignedIn(false);
+      throw new Error('Your staff session expired. Please sign in again.');
+    }
+    saveStaffSession(session);
+  })();
+  try { await tokenRefreshInFlight; }
+  finally { tokenRefreshInFlight = null; }
+}
+
+async function signInWithToken(tokenOrSession) {
+  if (typeof tokenOrSession === 'string') {
+    accessToken = tokenOrSession;
+    refreshToken = sessionStorage.getItem('kemlan_admin_refresh_token');
+    accessTokenExpiresAt = Number(sessionStorage.getItem('kemlan_admin_token_expiry')) || tokenExpiryFromJwt(accessToken);
+  } else if (tokenOrSession?.access_token) {
+    saveStaffSession(tokenOrSession);
+  } else {
+    throw new Error('Your staff session could not be read. Please sign in again.');
+  }
+  try {
+    await ensureFreshStaffToken();
     const identityResponse = await fetch(`${URL}/auth/v1/user`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (!identityResponse.ok) throw new Error('Your session has expired. Please sign in again.');
     const identity = await identityResponse.json();
@@ -2334,7 +2411,10 @@ async function signInWithToken(token) {
     staffDirectory = await rosterResponse.json();
     await loadApplications(); setSignedIn(true); setAdminPage('dashboard'); void refreshTransferNotifications();
   }
-  catch (error) { sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; setSignedIn(false); showError(error.message); }
+  catch (error) {
+    sessionStorage.removeItem('kemlan_admin_session'); sessionStorage.removeItem('kemlan_admin_refresh_token'); sessionStorage.removeItem('kemlan_admin_token_expiry');
+    accessToken = null; refreshToken = null; accessTokenExpiresAt = 0; setSignedIn(false); showError(error.message);
+  }
 }
 
 loginForm.addEventListener('submit', async event => {
@@ -2347,13 +2427,12 @@ loginForm.addEventListener('submit', async event => {
     const response = await fetch(`${URL}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
     const session = await response.json();
     if (!response.ok) throw new Error(session.msg || session.message || 'Sign in failed. Check your email and password.');
-    sessionStorage.setItem('kemlan_admin_session', session.access_token);
-    await signInWithToken(session.access_token);
+    await signInWithToken(session);
   } catch (error) { showError(error.message); }
   finally { button.disabled = false; button.innerHTML = 'Sign in <span>→</span>'; }
 });
 
-signout.addEventListener('click', async () => { await flushDesk1VerificationDraft(); await flushDesk2AssessmentDraft(); sessionStorage.removeItem('kemlan_admin_session'); accessToken = null; staffRole = null; setSignedIn(false); notificationSnapshotReady = false; seenTransferNotificationIds.clear(); });
+signout.addEventListener('click', async () => { await flushDesk1VerificationDraft(); await flushDesk2AssessmentDraft(); sessionStorage.removeItem('kemlan_admin_session'); sessionStorage.removeItem('kemlan_admin_refresh_token'); sessionStorage.removeItem('kemlan_admin_token_expiry'); accessToken = null; refreshToken = null; accessTokenExpiresAt = 0; staffRole = null; setSignedIn(false); notificationSnapshotReady = false; seenTransferNotificationIds.clear(); });
 document.querySelector('#invite-role').addEventListener('change', event => {
   const role = event.target.value;
   const email = document.querySelector('#invite-email');
