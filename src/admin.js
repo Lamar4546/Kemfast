@@ -29,6 +29,7 @@ let activeDesk = null;
 let activeStage = null;
 let notificationTimer = null;
 let transferNotifications = [];
+let claimedApplicationsLoadError = '';
 let notificationSnapshotReady = false;
 const seenTransferNotificationIds = new Set();
 let dashboardRefreshInProgress = false;
@@ -894,9 +895,12 @@ function showTransferToast(item) {
   }
   const applicant = applicationRows.find(row => row.id === item.application_id);
   const overdueAlert = /not claimed within 24 business hours|not completed or transferred within 3 business days/i.test(item.message || '');
+  const claimConfirmation = /you claimed this application/i.test(item.message || '');
   toast.textContent = overdueAlert
     ? `${item.message} Open the bell to review this alert later.`
-    : `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk. Open the bell to find it later.`;
+    : claimConfirmation
+      ? `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'The application'} is now in My claimed applications. Open the bell to find it later.`
+      : `${applicant ? `${applicant.first_name} ${applicant.last_name}` : 'An application'} was transferred to your desk. Open the bell to find it later.`;
   toast.classList.add('is-visible');
   window.clearTimeout(toast.dismissTimer);
   toast.dismissTimer = window.setTimeout(() => toast.classList.remove('is-visible'), 6500);
@@ -910,8 +914,15 @@ async function refreshTransferNotifications() {
       or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
       order:'created_at.desc', limit:'30'
     });
-    const response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
-    if (!response.ok) return;
+    const response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
+    if (!response.ok) {
+      const list = document.querySelector('#transfer-notifications-list');
+      const message = document.createElement('p'); message.className = 'transfer-notifications-empty';
+      message.textContent = `Notifications could not be loaded (Supabase ${response.status}). Apply the latest desk notifications migration, then refresh.`;
+      list?.replaceChildren(message);
+      console.warn('Notification fetch failed:',response.status,await response.text().catch(()=>''));
+      return;
+    }
     const items = await response.json();
     if (!notificationSnapshotReady) {
       items.forEach(item => seenTransferNotificationIds.add(item.id));
@@ -956,7 +967,11 @@ async function refreshTransferNotifications() {
       });
       list.append(button);
     }
-  } catch { /* Keep the notification panel quiet if a background request fails. */ }
+  } catch (error) {
+    const list = document.querySelector('#transfer-notifications-list');
+    if (list) { const message = document.createElement('p'); message.className = 'transfer-notifications-empty'; message.textContent = 'Notifications could not be reached. Check your connection and refresh.'; list.replaceChildren(message); }
+    console.warn('Notification refresh failed:',error);
+  }
 }
 
 async function refreshNavbarNotifications() {
@@ -1002,6 +1017,7 @@ async function claimDeskApplication(row, button) {
     const result = await response.json().catch(()=>({}));
     if (!response.ok) throw new Error(result.message || 'Could not claim this application. Refresh and try again.');
     await loadApplications();
+    await refreshTransferNotifications();
     const updated = applicationRows.find(item=>item.id === row.id) || row;
     if (updated.assigned_to !== currentUserId) {
       throw new Error('The application is not showing as claimed by your account yet. Refresh the dashboard and try claiming it again.');
@@ -1022,7 +1038,7 @@ async function claimDeskApplication(row, button) {
 
 async function loadApplications() {
   const response = await fetch(`${URL}/rest/v1/loan_applications?select=*&order=created_at.desc&limit=1000`, {
-    headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
+    cache:'no-store',headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
   });
   if (!response.ok) throw new Error(response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
@@ -1030,8 +1046,8 @@ async function loadApplications() {
   // resilient to older desk routing labels and the matching RLS policy grants
   // each staff member access only to their own assigned rows.
   if (staffRole !== 'admin' && currentUserId) {
-    const ownResponse = await fetch(`${URL}/rest/v1/loan_applications?select=*&assigned_to=eq.${encodeURIComponent(currentUserId)}&deleted_at=is.null&order=created_at.desc&limit=1000`, {
-      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
+    const ownResponse = await fetch(`${URL}/rest/v1/rpc/list_my_assigned_applications`, {
+      method:'POST',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:'{}'
     });
     if (ownResponse.ok) {
       const ownApplications = await ownResponse.json();
@@ -1039,6 +1055,10 @@ async function loadApplications() {
       ownApplications.forEach(row=>byId.set(row.id,row));
       applications.splice(0,applications.length,...byId.values());
       applications.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+      claimedApplicationsLoadError = '';
+    } else {
+      claimedApplicationsLoadError = 'Could not verify your claimed applications. Apply the latest claimed-application Supabase migration, then refresh.';
+      console.warn(claimedApplicationsLoadError, await ownResponse.text().catch(()=>''));
     }
   }
   applicationRows = applications;
@@ -1150,7 +1170,9 @@ function filterApplications() {
   empty.hidden = visible > 0;
   if (rows.length && visible === 0) empty.textContent = activePage === 'dashboard'
     ? 'No active applications. Approved, rejected, fraud, cancelled, and disbursed files are available in their status pages.'
-    : 'No applications match these filters.';
+    : activePage === 'desk' && staffRole !== 'admin' && claimedApplicationsLoadError
+      ? claimedApplicationsLoadError
+      : 'No applications match these filters.';
   else empty.textContent = 'No applications yet. New submissions will appear here.';
   const first = visible ? start + 1 : 0;
   const last = Math.min(start + PAGE_SIZE, visible);
