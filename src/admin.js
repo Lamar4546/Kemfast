@@ -1148,6 +1148,8 @@ async function loadApplications() {
     tr.dataset.desk = row.current_desk || row.assigned_desk || 'desk1';
     tr.dataset.assignedDesk = row.assigned_desk || row.current_desk || 'desk1';
     tr.dataset.assignedTo = row.assigned_to || '';
+    tr.dataset.claimedAt = row.desk1_claimed_at || '';
+    tr.dataset.submittedAt = row.created_at || '';
     const workflowStage = applicationWorkflowStage(row);
     tr.dataset.workflowStage = workflowStage;
     if (tr.dataset.desk === 'desk1' && workflowStage === 'desk1_intake' && shouldShowOnMainDashboard(row)) {
@@ -1160,7 +1162,8 @@ async function loadApplications() {
     const process = row.deleted_at ? 'Archived record' : stageLabel(workflowStage);
     const owner = staffDirectory.find(user => user.user_id === row.assigned_to);
     const ownerLabel = owner ? (owner.desk_label || 'Admin') : row.assigned_to === currentUserId ? (staffLane || 'You') : 'Unassigned';
-    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td>${safe(dateTimeLabel(row.created_at))}</td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="desk-owner-badge ${owner ? '' : 'is-unassigned'}">${safe(ownerLabel)}</span>${owner ? `<small>${safe(owner.staff_email || '')}</small>` : ''}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
+    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td class="application-date-cell"></td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="desk-owner-badge ${owner ? '' : 'is-unassigned'}">${safe(ownerLabel)}</span>${owner ? `<small>${safe(owner.staff_email || '')}</small>` : ''}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
+    renderApplicationDateCell(tr);
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
     tr.addEventListener('click', event => { if (!event.target.closest('.row-actions')) showDetails(row); });
@@ -1216,6 +1219,11 @@ function filterApplications() {
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
+  if (activePage === 'desk' && staffRole !== 'admin') {
+    // Prioritize the oldest claim first so the employee's claimed queue stays
+    // in claim-time order instead of reverting to application submission time.
+    matching.sort((a,b) => (Date.parse(a.dataset.claimedAt) || 0) - (Date.parse(b.dataset.claimedAt) || 0));
+  }
   currentPage = Math.min(currentPage, pageCount);
   const start = (currentPage - 1) * PAGE_SIZE;
   matching.forEach((row, index) => { row.hidden = index < start || index >= start + PAGE_SIZE; });
@@ -1249,6 +1257,27 @@ function filterApplications() {
   document.querySelector('#next-page').disabled = currentPage === pageCount;
 }
 
+function renderApplicationDateCell(row) {
+  const cell = row.querySelector('.application-date-cell');
+  if (!cell) return;
+  cell.replaceChildren();
+  if (activePage === 'desk' && staffRole !== 'admin') {
+    const claimed = document.createElement('strong');
+    claimed.textContent = row.dataset.claimedAt ? dateTimeLabel(row.dataset.claimedAt) : 'Claim time not recorded';
+    const submitted = document.createElement('small');
+    submitted.textContent = `Submitted ${dateTimeLabel(row.dataset.submittedAt)}`;
+    cell.append(claimed, submitted);
+  } else {
+    cell.textContent = dateTimeLabel(row.dataset.submittedAt);
+  }
+}
+
+function updateApplicationDateColumn() {
+  const heading = document.querySelector('#applications-body')?.closest('table')?.querySelector('thead th:nth-child(6)');
+  if (heading) heading.textContent = activePage === 'desk' && staffRole !== 'admin' ? 'Claimed / submitted' : 'Submitted';
+  document.querySelectorAll('#applications-body tr').forEach(renderApplicationDateCell);
+}
+
 function renderFinancials(summary = summarizeApplications(applicationRows)) {
   const total = document.querySelector('#financials-total');
   const body = document.querySelector('#financials-body');
@@ -1278,6 +1307,7 @@ function setAdminPage(page, options = {}) {
   document.querySelector('#from-date').value = '';
   document.querySelector('#to-date').value = '';
   currentPage = 1;
+  updateApplicationDateColumn();
   if (!isAdminWorkspace && staffRole !== 'admin') {
     const target = page === 'desk' ? '/staff/claimed' : '/staff';
     if (location.pathname !== target) history.pushState({ kemlanStaffPage: page }, '', target);
