@@ -441,6 +441,14 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .staff-document-upload-controls{display:grid;grid-template-columns:minmax(150px,.8fr) minmax(180px,1.4fr) auto;align-items:center;gap:10px}
 .staff-document-upload-controls select,.staff-document-upload-controls input{width:100%;min-width:0;min-height:46px;padding:9px 11px;border:1px solid #ccdbe2;border-radius:10px;background:#fff;color:var(--admin-navy,#17384c);font:inherit}
 .staff-document-upload-controls input[type=file]{font-size:.9rem}
+.staff-document-file-picker{position:relative;display:flex;align-items:center;justify-content:flex-start;gap:12px;box-sizing:border-box;width:100%;min-width:0;min-height:46px;padding:0 14px;overflow:hidden;cursor:pointer;text-align:left}
+.staff-document-file-picker>span:first-child{flex:0 0 auto;font-weight:700}
+.staff-document-file-name{min-width:0;overflow:hidden;color:var(--admin-muted,#607988);text-overflow:ellipsis;white-space:nowrap}
+.staff-document-file-picker input[type=file]{position:absolute;inset:0;width:100%;height:100%;min-height:100%;padding:0;opacity:0;cursor:pointer}
+.staff-document-file-picker:focus-within{outline:3px solid #8edbd2;outline-offset:2px}
+.staff-document-upload-controls .button{box-sizing:border-box;min-height:46px;padding:0 18px;white-space:nowrap}
+.claim-application,#claim-application{box-sizing:border-box;width:100%;min-width:0;min-height:46px;margin:0 0 12px;padding:11px 14px;justify-content:center;white-space:normal;text-align:center;line-height:1.25;border-radius:10px}
+.decision-action-card .button+.button{margin-top:9px}
 .staff-document-upload-status{margin:10px 0 0;color:var(--admin-navy,#17384c);font-weight:600}
 #admin-status-card>p{margin:0 0 12px;color:var(--admin-muted,#607988);line-height:1.5}
 @media(max-width:700px){.staff-document-upload-controls{grid-template-columns:1fr}.staff-document-upload-controls .button{width:100%}}
@@ -546,7 +554,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .sidebar-nav .nav-caption{padding-top:13px;padding-bottom:5px;font-size:10px}
 .sidebar-nav button{min-height:42px;padding-inline:16px;gap:10px;font-size:13px}
 .sidebar-heading{padding-top:12px;padding-bottom:16px;font-size:18px}
-.claim-application{width:100%;min-height:42px;margin:12px 0 14px;justify-content:center}
+#claim-application,.claim-application{box-sizing:border-box;width:100%;min-width:0;min-height:46px;margin:0 0 12px;padding:11px 14px;justify-content:center;white-space:normal;text-align:center;line-height:1.25;border-radius:10px}
 #workflow-notes-label{margin-top:0!important}
 #dashboard button,#details-modal button{font-family:inherit;transition:background-color .16s ease,border-color .16s ease,color .16s ease,box-shadow .16s ease,transform .16s ease}
 #dashboard button:focus-visible,#details-modal button:focus-visible{outline:3px solid #15a9a044;outline-offset:2px}

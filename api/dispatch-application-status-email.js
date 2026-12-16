@@ -10,9 +10,11 @@ export default async function handler(req,res) {
   const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   const token = (req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
   const applicationId = req.body?.applicationId;
+  const requestedEventType = req.body?.eventType || null;
   if (!base || !anonKey || !secret) return json(res,503,{error:'Applicant email delivery is not configured.'});
   if (!token) return json(res,401,{error:'Please sign in again.'});
   if (typeof applicationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(applicationId)) return json(res,400,{error:'Invalid application reference.'});
+  if (requestedEventType && requestedEventType !== 'applicant_cancelled') return json(res,400,{error:'Unsupported status email type.'});
   const authHeaders = {apikey:anonKey,Authorization:`Bearer ${token}`};
   const privileged = serviceHeaders(secret);
   try {
@@ -26,7 +28,24 @@ export default async function handler(req,res) {
     const accessResponse = await fetch(`${base}/rest/v1/loan_applications?${accessQuery}`,{headers:authHeaders});
     if (!accessResponse.ok) return json(res,502,{error:'Could not verify access to the application.'});
     if (!(await accessResponse.json()).length) return json(res,404,{error:'Application not found in your staff workspace.'});
-    const query = new URLSearchParams({select:'id,application_id,event_type,email_status,attempt_count',application_id:`eq.${applicationId}`,event_type:'in.(processing_started,fraud_cancelled)',email_status:'in.(pending,failed)',order:'created_at.asc',limit:'5'});
+    if (requestedEventType === 'applicant_cancelled') {
+      const applicationQuery = new URLSearchParams({select:'id,status',id:`eq.${applicationId}`,limit:'1'});
+      const cancellationCheck = await fetch(`${base}/rest/v1/loan_applications?${applicationQuery}`,{headers:authHeaders});
+      if (!cancellationCheck.ok) return json(res,502,{error:'Could not verify the cancelled application.'});
+      const [cancelledApplication] = await cancellationCheck.json();
+      if (cancelledApplication?.status !== 'cancelled') return json(res,409,{error:'The application must be cancelled before its email is sent.'});
+      const existingQuery = new URLSearchParams({select:'id',application_id:`eq.${applicationId}`,event_type:'eq.applicant_cancelled',limit:'1'});
+      const existingResponse = await fetch(`${base}/rest/v1/application_email_events?${existingQuery}`,{headers:privileged});
+      if (!existingResponse.ok) return json(res,502,{error:'Could not check the cancellation email queue.'});
+      if (!(await existingResponse.json()).length) {
+        const queueResponse = await fetch(`${base}/rest/v1/application_email_events`,{
+          method:'POST',headers:{...privileged,'Content-Type':'application/json',Prefer:'return=minimal'},
+          body:JSON.stringify({application_id:applicationId,event_type:'applicant_cancelled'})
+        });
+        if (!queueResponse.ok) return json(res,502,{error:'Could not queue the applicant cancellation email.'});
+      }
+    }
+    const query = new URLSearchParams({select:'id,application_id,event_type,email_status,attempt_count',application_id:`eq.${applicationId}`,event_type:requestedEventType ? 'eq.applicant_cancelled' : 'in.(processing_started,fraud_cancelled)',email_status:'in.(pending,failed)',order:'created_at.asc',limit:'5'});
     const eventResponse = await fetch(`${base}/rest/v1/application_email_events?${query}`,{headers:privileged});
     if (!eventResponse.ok) return json(res,502,{error:'Could not load the queued status email.'});
     const events = await eventResponse.json();

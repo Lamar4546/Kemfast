@@ -8,6 +8,7 @@
     <title>Applications | Kemlan Financing</title>
     <link rel="stylesheet" href="/src/style.css" />
     <link rel="stylesheet" href="/src/admin.css" />
+    <script>if(location.search&&[...new URLSearchParams(location.search).keys()].some(key=>['email','password','access_token','refresh_token'].includes(key.toLowerCase()))){history.replaceState(null,'',location.pathname+location.hash)}</script>
     <script type="module" src="/src/admin.js"></script>
   </head>
   <body data-workspace="admin">
@@ -39,7 +40,7 @@
           <h2>Sign in to your account</h2>
           <p>Enter your staff email and password to continue.</p>
           <div id="admin-error" class="form-error" role="alert" hidden></div>
-          <form id="login-form">
+          <form id="login-form" method="post" onsubmit="return false">
             <label class="field"><span>Email address</span><input name="email" type="email" required autocomplete="username" placeholder="you@kemlanfinancing.com" /></label>
             <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password" placeholder="Enter your password" /></label>
             <button class="button button-primary" type="submit"><span>Sign in securely</span><span aria-hidden="true">→</span></button>

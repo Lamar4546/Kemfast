@@ -4,6 +4,14 @@ const URL = import.meta.env?.VITE_SUPABASE_URL;
 const KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
 const workspace = document.body.dataset.workspace || 'admin';
 const isAdminWorkspace = workspace === 'admin';
+// If a password was ever submitted through a stale GET form or copied into a
+// URL, remove it immediately from the address bar and browser history.
+if (location.search) {
+  const unsafeParams = new URLSearchParams(location.search);
+  if ([...unsafeParams.keys()].some(key => ['email','password','access_token','refresh_token'].includes(key.toLowerCase()))) {
+    history.replaceState(null, '', `${location.pathname}${location.hash}`);
+  }
+}
 const loginPanel = document.querySelector('#login-panel');
 const dashboard = document.querySelector('#dashboard');
 const loginForm = document.querySelector('#login-form');
@@ -51,6 +59,23 @@ document.querySelector('#status-filter').append(deletedFilterOption);
 const deletedDetailOption = document.createElement('option');
 deletedDetailOption.value = 'deleted'; deletedDetailOption.textContent = 'Deleted · archived'; deletedDetailOption.disabled = true;
 document.querySelector('#detail-status').append(deletedDetailOption);
+// Keep decision actions independent from the stage-specific transfer form so
+// every assigned desk can reject and Desk 1 can record either cancellation type.
+{
+  const workflowCard = document.querySelector('#workflow-card');
+  const rejectButton = document.querySelector('#reject-application');
+  const decisionCard = document.createElement('section');
+  decisionCard.id = 'staff-decision-card'; decisionCard.className = 'detail-action-card decision-action-card'; decisionCard.hidden = true;
+  const heading = document.createElement('h3'); heading.textContent = 'Application decision';
+  const cancelledByKemlan = document.createElement('button');
+  cancelledByKemlan.id = 'cancel-by-kemlan'; cancelledByKemlan.type = 'button'; cancelledByKemlan.className = 'button button-outline'; cancelledByKemlan.textContent = 'Cancelled by Kemlan';
+  const cancelledByApplicant = document.createElement('button');
+  cancelledByApplicant.id = 'cancel-by-applicant'; cancelledByApplicant.type = 'button'; cancelledByApplicant.className = 'button button-outline'; cancelledByApplicant.textContent = 'Cancelled by applicant';
+  const decisionError = document.createElement('p');
+  decisionError.id = 'staff-decision-error'; decisionError.className = 'form-error'; decisionError.setAttribute('role','alert'); decisionError.hidden = true;
+  decisionCard.append(heading, rejectButton, cancelledByKemlan, cancelledByApplicant, decisionError);
+  workflowCard.insertAdjacentElement('beforebegin', decisionCard);
+}
 const CREDIT_ASSESSMENT_SECTIONS = [
   { title: '1. File receipt and pre-assessment', fields: [
     { key: 'documents_received', label: 'Documents received from Desk 1', type: 'checks', options: ['Desk 1 verification report','Loan application form','Required documents'] },
@@ -859,18 +884,21 @@ function renderNavbarNotifications(rows, summary = summarizeApplications(rows)) 
   const activeRows = rows.filter(row => !row.deleted_at && !CLOSED_APPLICATION_STATUSES.has(applicationStatus(row)));
   const counts = {
     overall: summary.total,
-    desk1: activeRows.filter(row => (row.current_desk || row.assigned_desk || 'desk1') === 'desk1' && (row.workflow_stage || 'desk1_intake') === 'desk1_intake').length,
-    desk2: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'desk2' && row.workflow_stage === 'desk2_review').length,
-    desk3: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'desk3' && row.workflow_stage === 'desk3_agreement').length,
+    desk1: activeRows.filter(row => isUnassignedDeskQueueItem(row, 'desk1')).length,
+    desk2: activeRows.filter(row => isUnassignedDeskQueueItem(row, 'desk2')).length,
+    desk3: rows.filter(row => !row.deleted_at && !['rejected','fraud','cancelled','disbursed'].includes(applicationStatus(row)) && (row.current_desk || row.assigned_desk) === 'desk3' && row.workflow_stage === 'desk3_agreement').length,
     adminReview: activeRows.filter(row => (row.current_desk || row.assigned_desk) === 'admin' && row.workflow_stage === 'admin_review').length
   };
+  const staffQueueCount = staffRole === 'desk1' || staffRole === 'desk2' ? counts[staffRole] : staffRole === 'desk3' ? counts.desk3 : counts.overall;
   for (const badge of document.querySelectorAll('[data-notification]')) {
     const type = badge.dataset.notification;
-    const visible = type === 'overall' || (type === 'adminReview' && isAdminWorkspace && staffRole === 'admin');
-    const count = counts[type] || 0;
+    const visible = type === 'overall'
+      ? Boolean(staffRole && (staffRole === 'admin' || ['desk1','desk2','desk3'].includes(staffRole)))
+      : type === 'adminReview' && isAdminWorkspace && staffRole === 'admin';
+    const count = type === 'overall' ? staffQueueCount : counts[type] || 0;
     badge.textContent = count > 99 ? '99+' : String(count);
     badge.hidden = !visible || count === 0;
-    badge.setAttribute('aria-label', type === 'overall' ? `${count} total applications` : `${count} applications waiting for Admin`);
+    badge.setAttribute('aria-label', type === 'overall' && staffRole === 'admin' ? `${count} total applications` : `${count} applications in your desk queue`);
   }
 }
 
@@ -1114,8 +1142,11 @@ async function loadApplications() {
   applicationRows = applications;
   const summary = summarizeApplications(applications);
   renderNavbarNotifications(applications, summary);
-  const isDeskRole = ['desk1','desk2'].includes(staffRole);
-  document.querySelector('#total-count').textContent = String(isDeskRole ? applications.filter(row=>isUnassignedDeskQueueItem(row,staffRole)).length : summary.active);
+  const isDeskRole = ['desk1','desk2','desk3'].includes(staffRole);
+  const deskActiveCount = staffRole === 'desk3'
+    ? applications.filter(row => !row.deleted_at && !['rejected','fraud','cancelled','disbursed'].includes(applicationStatus(row)) && (row.current_desk || row.assigned_desk) === 'desk3' && row.workflow_stage === 'desk3_agreement').length
+    : applications.filter(row=>isUnassignedDeskQueueItem(row,staffRole)).length;
+  document.querySelector('#total-count').textContent = String(isDeskRole ? deskActiveCount : summary.active);
   document.querySelector('#total-count').closest('.stat-card').querySelector('span').textContent = isDeskRole ? `DESK ${staffRole.slice(-1)} QUEUE` : 'ACTIVE APPLICATIONS';
   document.querySelector('#pending-count').textContent = summary.counts.processing;
   document.querySelector('#approved-count').textContent = summary.counts.approved;
@@ -1423,6 +1454,19 @@ async function sendAutomaticStatusEmailIfNeeded(applicationId, status) {
     if (!response.ok) throw new Error(result.error || 'The email is queued for scheduled retry.');
   } catch (error) {
     window.alert(`The status was saved, but the applicant email could not be sent immediately. The scheduled service will retry it. ${error.message}`);
+  }
+}
+
+async function sendApplicantCancellationEmailIfNeeded(applicationId) {
+  try {
+    const response = await fetch('/api/dispatch-application-status-email', {
+      method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},
+      body:JSON.stringify({applicationId,eventType:'applicant_cancelled'})
+    });
+    const result = await response.json().catch(()=>({}));
+    if (!response.ok) throw new Error(result.error || 'The cancellation email could not be queued.');
+  } catch (error) {
+    window.alert(`The application was cancelled at the applicant’s request, but the cancellation email could not be sent. ${error.message}`);
   }
 }
 
@@ -1744,7 +1788,12 @@ function showDetails(row) {
     const uploadControls = document.createElement('div'); uploadControls.className = 'staff-document-upload-controls';
     const typeSelect = document.createElement('select'); typeSelect.setAttribute('aria-label', 'Document type');
     for (const type of [...REQUIRED_DOCUMENT_TYPES, 'Work ID']) typeSelect.add(new Option(type, type));
+    const filePicker = document.createElement('label'); filePicker.className = 'staff-document-file-picker button button-outline';
+    const filePickerText = document.createElement('span'); filePickerText.textContent = 'Choose file';
+    const fileName = document.createElement('span'); fileName.className = 'staff-document-file-name'; fileName.textContent = 'No file selected';
     const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = '.pdf,.jpg,.jpeg,application/pdf,image/jpeg'; fileInput.setAttribute('aria-label', 'Choose PDF or JPG document');
+    fileInput.addEventListener('change', () => { fileName.textContent = fileInput.files?.[0]?.name || 'No file selected'; });
+    filePicker.append(filePickerText, fileName, fileInput);
     const uploadButton = document.createElement('button'); uploadButton.type = 'button'; uploadButton.className = 'button button-primary'; uploadButton.textContent = 'Upload document';
     const uploadStatus = document.createElement('p'); uploadStatus.className = 'staff-document-upload-status'; uploadStatus.setAttribute('role', 'status'); uploadStatus.hidden = true;
     uploadButton.addEventListener('click', async () => {
@@ -1772,7 +1821,7 @@ function showDetails(row) {
       } catch (error) { uploadStatus.textContent = error.message; uploadStatus.hidden = false; }
       finally { uploadButton.disabled = false; }
     });
-    uploadControls.append(typeSelect, fileInput, uploadButton); uploadCard.append(uploadHeading, uploadHelp, uploadControls, uploadStatus); fields.append(uploadCard);
+    uploadControls.append(typeSelect, filePicker, uploadButton); uploadCard.append(uploadHeading, uploadHelp, uploadControls, uploadStatus); fields.append(uploadCard);
   }
   const documentCheckTargets = new Map();
   if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
@@ -2144,6 +2193,7 @@ function configureWorkflow(row) {
   const assignedToCurrentDesk = (row.current_desk || row.assigned_desk) === staffRole;
   const canStaffReject = isDeskWorker && !row.deleted_at && !terminalWithoutDisbursed && ownsApplication && assignedToCurrentDesk;
   const canDesk1Cancel = canStaffReject && staffRole === 'desk1';
+  const canCancelByApplicant = canStaffReject;
   const availableForDesk = isDeskWorker && roleStageMatch && (!row.assigned_to || ownsApplication);
   const eligible = !row.deleted_at && !terminalWithoutDisbursed && (staffRole === 'admin' ? ['desk1_intake','desk2_review','admin_review','desk3_agreement'].includes(stage) : availableForDesk);
   card.hidden = !eligible;
@@ -2176,9 +2226,11 @@ function configureWorkflow(row) {
   const staffDecisionCard = document.querySelector('#staff-decision-card');
   const rejectButton = document.querySelector('#reject-application');
   const cancelButton = document.querySelector('#cancel-by-kemlan');
+  const applicantCancelButton = document.querySelector('#cancel-by-applicant');
   staffDecisionCard.hidden = !canStaffReject;
   rejectButton.hidden = !canStaffReject;
   cancelButton.hidden = !canDesk1Cancel;
+  applicantCancelButton.hidden = !canCancelByApplicant;
   rejectButton.disabled = false;
   rejectButton.textContent = 'Reject application';
   const config = {
@@ -2216,11 +2268,11 @@ function configureWorkflow(row) {
   document.querySelector('#advance-workflow').disabled = false;
   const handoffRole = stage === 'desk1_intake' ? 'desk2' : stage === 'desk2_review' ? 'admin' : staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(document.querySelector('#workflow-choice').value) ? 'desk3' : null;
   const handoffAnchor = document.querySelector('#advance-workflow');
-  const desk2TeamHandoff = handoffRole === 'desk2';
   const handoffSelect = ensureAssigneeControl('workflow-assignee', handoffRole === 'admin' ? 'Assign to an administrator (optional)' : 'Assign to a Desk 3 employee (optional)', handoffAnchor, true);
   const handoffField = document.querySelector('#workflow-assignee-field');
-  handoffField.hidden = !handoffRole || desk2TeamHandoff;
-  if (handoffRole && !desk2TeamHandoff) populateAssigneeSelect(handoffSelect, handoffRole, '');
+  const allowSpecificHandoff = staffRole === 'admin' && handoffRole === 'desk3';
+  handoffField.hidden = !allowSpecificHandoff;
+  if (allowSpecificHandoff) populateAssigneeSelect(handoffSelect, handoffRole, '');
   const choice = document.querySelector('#workflow-choice');
   const choiceLabel = document.querySelector('#workflow-choice-label');
   const amountLabel = document.querySelector('#workflow-amount-label');
@@ -2300,7 +2352,9 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   const selected = document.querySelector('#workflow-choice').value;
   const stage = selectedApplication.workflow_stage || 'desk1_intake';
   const assigneeSelect = document.querySelector('#workflow-assignee');
-  const assignedTo = stage === 'desk1_intake' ? null : (assigneeSelect?.value || null);
+  const assignedTo = staffRole === 'admin' && stage === 'admin_review' && ['approve','approve_with_conditions'].includes(selected)
+    ? (assigneeSelect?.value || null)
+    : null;
   let rpc;
   let rpcBody;
   if (stage === 'desk1_intake' && ['desk1','admin'].includes(staffRole)) {
@@ -2339,7 +2393,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   finally { button.disabled = false; }
 });
 
-async function saveStaffDecision(status, note, button) {
+async function saveStaffDecision(status, note, button, emailEventType = null) {
   if (!selectedApplication) return;
   const error = document.querySelector('#staff-decision-error');
   error.hidden = true;
@@ -2356,6 +2410,7 @@ async function saveStaffDecision(status, note, button) {
     await loadApplications();
     detailsModal.close();
     if (status === 'rejected') await sendRejectionEmailIfNeeded(applicationId, status);
+    if (emailEventType === 'applicant_cancelled') await sendApplicantCancellationEmailIfNeeded(applicationId);
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
   finally { button.disabled = false; }
 }
@@ -2365,6 +2420,9 @@ document.querySelector('#reject-application').addEventListener('click', event =>
 });
 document.querySelector('#cancel-by-kemlan').addEventListener('click', event => {
   void saveStaffDecision('cancelled', 'Cancelled by Kemlan.', event.currentTarget);
+});
+document.querySelector('#cancel-by-applicant').addEventListener('click', event => {
+  void saveStaffDecision('cancelled', 'Cancelled at applicant request.', event.currentTarget, 'applicant_cancelled');
 });
 
 document.querySelector('#save-detail-status').addEventListener('click', async event => {
