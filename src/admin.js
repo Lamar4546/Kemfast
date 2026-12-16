@@ -2407,10 +2407,10 @@ async function saveStaffDecision(status, note, button, emailEventType = null) {
     if (!response.ok) throw new Error(result.message || `Could not ${status} this application. Apply the latest staff status migration, then retry.`);
     const applicationId = selectedApplication.id;
     selectedApplication.status = status;
-    await loadApplications();
     detailsModal.close();
     if (status === 'rejected') await sendRejectionEmailIfNeeded(applicationId, status);
     if (emailEventType === 'applicant_cancelled') await sendApplicantCancellationEmailIfNeeded(applicationId);
+    await loadApplications();
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
   finally { button.disabled = false; }
 }
