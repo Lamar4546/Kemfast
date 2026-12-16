@@ -2,6 +2,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "rewrites": [
+    { "source": "/staff/claimed", "destination": "/staff.html" },
     { "source": "/staff", "destination": "/staff.html" }
   ],
   "functions": {

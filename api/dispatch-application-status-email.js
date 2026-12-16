@@ -38,8 +38,15 @@ export default async function handler(req,res) {
       });
       if (!claim.ok || !(await claim.json()).length) continue;
       try {
-        const applicationResponse = await fetch(`${base}/rest/v1/loan_applications?select=id,first_name,last_name,email&id=eq.${encodeURIComponent(applicationId)}&limit=1`,{headers:privileged});
-        if (!applicationResponse.ok) throw new Error('Could not load applicant email details.');
+        // Staff access was verified above using this signed-in session. Use the
+        // same authorized session for applicant PII; this also avoids service
+        // key/API-key configuration differences breaking immediate delivery.
+        const applicationQuery = new URLSearchParams({select:'id,first_name,last_name,email',id:`eq.${applicationId}`,limit:'1'});
+        const applicationResponse = await fetch(`${base}/rest/v1/loan_applications?${applicationQuery}`,{headers:authHeaders});
+        if (!applicationResponse.ok) {
+          const details = await applicationResponse.json().catch(()=>({}));
+          throw new Error(details.message || `Could not load applicant email details (Supabase ${applicationResponse.status}).`);
+        }
         const [application] = await applicationResponse.json();
         if (!application) throw new Error('Application not found.');
         const providerId = await sendApplicantEmail(application,event);

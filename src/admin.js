@@ -1201,9 +1201,13 @@ function filterApplications() {
     // The Desk 1/2/3 dashboard is the shared unclaimed team queue. A desk's
     // personal page shows only applications claimed by the signed-in employee.
     // Ownership is authoritative; desk labels can be stale on legacy handoffs.
-    const matchesDesk = !activeDesk || (!row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && (staffRole === 'admin'
-      ? rowDesk === activeDesk
-      : row.dataset.assignedTo === currentUserId));
+    // A staff member's personal workspace is an ownership view. Do not hide
+    // claimed work because a legacy handoff left a stale desk/status label.
+    // Closed rows have their assignment cleared by the status RPC, so ownership
+    // alone is sufficient here and avoids a claimed application vanishing.
+    const matchesDesk = !activeDesk || (staffRole === 'admin'
+      ? !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && rowDesk === activeDesk
+      : row.dataset.assignedTo === currentUserId);
     const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
     const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
@@ -1274,6 +1278,10 @@ function setAdminPage(page, options = {}) {
   document.querySelector('#from-date').value = '';
   document.querySelector('#to-date').value = '';
   currentPage = 1;
+  if (!isAdminWorkspace && staffRole !== 'admin') {
+    const target = page === 'desk' ? '/staff/claimed' : '/staff';
+    if (location.pathname !== target) history.pushState({ kemlanStaffPage: page }, '', target);
+  }
   dashboard.classList.remove('view-dashboard','view-applications','view-desk','view-staff','view-financials','view-desk-monitor','view-desk-work');
   const pageClass = page === 'desk' ? (staffRole === 'admin' ? 'view-desk-monitor' : 'view-desk-work') : `view-${page}`;
   dashboard.classList.add(pageClass);
@@ -2443,7 +2451,9 @@ async function signInWithToken(tokenOrSession) {
     const rosterResponse = await fetch(`${URL}/rest/v1/rpc/list_staff_directory`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' });
     if (!rosterResponse.ok) throw new Error('Could not load staff access. Apply the latest Supabase staff-access migration, then sign in again.');
     staffDirectory = await rosterResponse.json();
-    await loadApplications(); setSignedIn(true); setAdminPage('dashboard'); void refreshTransferNotifications();
+    await loadApplications(); setSignedIn(true);
+    setAdminPage(!isAdminWorkspace && staffRole !== 'admin' && location.pathname === '/staff/claimed' ? 'desk' : 'dashboard', { desk: staffRole });
+    void refreshTransferNotifications();
   }
   catch (error) {
     sessionStorage.removeItem('kemlan_admin_session'); sessionStorage.removeItem('kemlan_admin_refresh_token'); sessionStorage.removeItem('kemlan_admin_token_expiry');
@@ -2595,6 +2605,11 @@ document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => button.a
   const page = button.dataset.page;
   setAdminPage(page, { status: button.dataset.status, source: button.dataset.source, stage: button.dataset.stage, desk: button.dataset.desk });
 }));
+window.addEventListener('popstate', () => {
+  if (!isAdminWorkspace && staffRole !== 'admin') {
+    setAdminPage(location.pathname === '/staff/claimed' ? 'desk' : 'dashboard', { desk: staffRole });
+  }
+});
 document.querySelector('#previous-page').addEventListener('click', () => { currentPage = Math.max(1, currentPage - 1); filterApplications(); });
 document.querySelector('#next-page').addEventListener('click', () => { currentPage += 1; filterApplications(); });
 document.querySelector('#refresh-staff').addEventListener('click', loadStaffUsers);
