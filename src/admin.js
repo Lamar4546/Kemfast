@@ -890,6 +890,21 @@ sidebarCollapseToggle?.addEventListener('click',() => {
   setSidebarCollapsed(collapsed);
 });
 
+const adminSidebar = document.querySelector('.admin-sidebar');
+const sidebarNav = document.querySelector('#sidebar-nav');
+adminSidebar?.addEventListener('wheel', event => {
+  if (window.matchMedia('(max-width: 820px)').matches || !sidebarNav) return;
+  const targetIsNav = event.target instanceof Element && event.target.closest('#sidebar-nav');
+  const maxScroll = sidebarNav.scrollHeight - sidebarNav.clientHeight;
+  if (maxScroll <= 0) return;
+  // The nav itself handles wheel input natively. Forward input from the logo,
+  // workspace title, and other blank sidebar space into its independent list.
+  if (!targetIsNav) {
+    event.preventDefault();
+    sidebarNav.scrollTop += event.deltaY;
+  }
+}, {passive:false});
+
 function showTransferToast(item) {
   let toast = document.querySelector('#desk-transfer-toast');
   if (!toast) {

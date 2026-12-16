@@ -450,7 +450,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 #dashboard.admin-workspace{min-height:100vh;min-height:100dvh}
 .admin-sidebar{position:sticky;top:0;height:100vh;height:100dvh;min-height:0;overflow:hidden}
 .sidebar-brand,.sidebar-heading,.sidebar-foot{flex:0 0 auto}
-.sidebar-nav{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:4px;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#536078 transparent;padding:0 0 10px}
+.sidebar-nav{display:flex;flex:1 1 auto;min-height:0;flex-direction:column;gap:4px;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;scrollbar-width:thin;scrollbar-color:#536078 transparent;padding:0 0 10px;touch-action:pan-y}
 .sidebar-nav::-webkit-scrollbar{width:8px}
 .sidebar-nav::-webkit-scrollbar-thumb{border:2px solid #191a2e;border-radius:999px;background:#536078}
 .sidebar-nav::-webkit-scrollbar-track{background:transparent}
