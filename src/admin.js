@@ -502,9 +502,12 @@ function renderDesk1Verification(row) {
   aiCopy.append(aiTitle,aiHint);
   const aiButton = document.createElement('button'); aiButton.type = 'button'; aiButton.className = 'button button-primary desk1-ai-review-button';
   aiButton.textContent = report.ai_review ? 'Refresh AI review' : 'Generate AI review';
+  aiButton.disabled = row.ai_processing_consent !== true;
   aiHeader.append(aiCopy,aiButton); aiPanel.append(aiHeader);
   const aiMessage = document.createElement('p'); aiMessage.className = 'desk1-ai-review-message'; aiMessage.setAttribute('aria-live','polite');
-  aiMessage.textContent = 'AI output is a draft only; verify each source and observation. It cannot change the application status or make a lending decision.';
+  aiMessage.textContent = row.ai_processing_consent === true
+    ? 'AI output is a draft only; verify each source and observation. It cannot change the application status or make a lending decision.'
+    : 'The applicant did not opt in to AI-assisted review. Complete this Desk 1 review manually.';
   aiPanel.append(aiMessage);
   const aiResult = document.createElement('div'); aiResult.className = 'desk1-ai-review-result'; aiPanel.append(aiResult);
   renderDesk1AiReviewResult(aiResult,report.ai_review);
@@ -549,8 +552,32 @@ function renderDesk1Verification(row) {
 
 function renderDesk1AiReviewResult(target,review) {
   target.replaceChildren();
-  if (!review?.report_text) return;
-  const pre = document.createElement('pre'); pre.className = 'desk1-ai-review-text'; pre.textContent = review.report_text; target.append(pre);
+  if (!review?.report_text && !review?.report_data) return;
+  let data = review.report_data;
+  if (!data && review.report_text) { try { data = JSON.parse(review.report_text); } catch {} }
+  if (data && typeof data === 'object') {
+    for (const [headingText,items] of [['Document observations',data.document_observations],['Public-source findings',data.findings]]) {
+      if (!Array.isArray(items) || !items.length) continue;
+      const heading = document.createElement('strong'); heading.className = 'desk1-ai-sources-title'; heading.textContent = headingText; target.append(heading);
+      const list = document.createElement('ul'); list.className = 'desk1-ai-sources';
+      for (const finding of items) {
+        const item = document.createElement('li');
+        const text = document.createElement('span');
+        text.textContent = headingText === 'Public-source findings'
+          ? `${finding.source_type || 'Record'}: ${finding.summary || ''}${finding.date ? ` · ${finding.date}` : ''}${finding.identity_evidence ? ` · Identity match: ${finding.identity_evidence}` : ''}`
+          : `${finding.document || 'Document'}: ${finding.observation || ''}${finding.needs_human_check ? ' · Staff check required' : ''}`;
+        item.append(text);
+        if (headingText === 'Public-source findings' && /^https:\/\//i.test(finding.url || '')) {
+          const link = document.createElement('a'); link.href = finding.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = ' Open source'; item.append(link);
+        }
+        list.append(item);
+      }
+      target.append(list);
+    }
+    if (data.limitations) { const note = document.createElement('p'); note.className = 'desk1-ai-review-meta'; note.textContent = data.limitations; target.append(note); }
+  } else {
+    const pre = document.createElement('pre'); pre.className = 'desk1-ai-review-text'; pre.textContent = review.report_text; target.append(pre);
+  }
   if (Array.isArray(review.documents_reviewed) && review.documents_reviewed.length) {
     const files = document.createElement('p'); files.className = 'desk1-ai-review-meta'; files.textContent = `Files reviewed: ${review.documents_reviewed.join(', ')}`; target.append(files);
   }
