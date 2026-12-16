@@ -58,10 +58,10 @@ export function summarizeApplications(rows) {
 }
 
 const NORMAL_TRANSITIONS = Object.freeze({
-  completed: new Set(['processing', 'rejected']),
-  incomplete: new Set(['completed', 'rejected']),
+  completed: new Set(['processing', 'rejected', 'cancelled']),
+  incomplete: new Set(['completed', 'rejected', 'cancelled']),
   processing: new Set(['approved', 'rejected', 'fraud', 'cancelled']),
-  approved: new Set(['disbursed', 'cancelled'])
+  approved: new Set(['disbursed', 'cancelled', 'rejected'])
 });
 
 export function validateStatusTransition(oldStatus, newStatus, { role = null, note = '' } = {}) {
@@ -74,6 +74,8 @@ export function validateStatusTransition(oldStatus, newStatus, { role = null, no
   // Administrators may override the workflow at any time. Keep notes for
   // sensitive decisions and reopening as an audit requirement.
   if (role === 'admin') return { ok: true, reopening: CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus) };
+  if (newStatus === 'rejected' && ['desk1','desk2','desk3'].includes(role)
+      && (ACTIVE_APPLICATION_STATUSES.has(from) || from === 'approved')) return { ok: true };
   if (newStatus === 'processing' && from === 'completed' && role !== 'desk1') return { ok: false, error: 'A Desk 1 employee starts Processing by claiming the completed application.' };
   if (CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus)) {
     if (newStatus === 'processing') return { ok: false, error: 'Reopen the application as Completed first; Desk 1 starts Processing when they claim it.' };

@@ -2139,8 +2139,13 @@ function configureWorkflow(row) {
   const isDeskWorker = staffRole !== 'admin';
   const unassigned = !row.assigned_to;
   const ownsApplication = row.assigned_to === currentUserId;
+  const status = applicationStatus(row);
+  const terminalWithoutDisbursed = ['rejected','fraud','cancelled','disbursed'].includes(status);
+  const assignedToCurrentDesk = (row.current_desk || row.assigned_desk) === staffRole;
+  const canStaffReject = isDeskWorker && !row.deleted_at && !terminalWithoutDisbursed && ownsApplication && assignedToCurrentDesk;
+  const canDesk1Cancel = canStaffReject && staffRole === 'desk1';
   const availableForDesk = isDeskWorker && roleStageMatch && (!row.assigned_to || ownsApplication);
-  const eligible = !row.deleted_at && (staffRole === 'admin' ? ['desk1_intake','desk2_review','admin_review','desk3_agreement'].includes(stage) : availableForDesk);
+  const eligible = !row.deleted_at && !terminalWithoutDisbursed && (staffRole === 'admin' ? ['desk1_intake','desk2_review','admin_review','desk3_agreement'].includes(stage) : availableForDesk);
   card.hidden = !eligible;
   let claimButton = document.querySelector('#claim-application');
   if (!claimButton) {
@@ -2155,8 +2160,8 @@ function configureWorkflow(row) {
   workerInputs.forEach(element => { if (element.id !== 'reject-application') element.disabled = false; });
   document.querySelector('#admin-status-card').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
   const routeCard = document.querySelector('#admin-route-card');
-  routeCard.hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
-  if (staffRole === 'admin' && !row.deleted_at) {
+  routeCard.hidden = staffRole !== 'admin' || Boolean(row.deleted_at) || terminalWithoutDisbursed;
+  if (staffRole === 'admin' && !row.deleted_at && !terminalWithoutDisbursed) {
     document.querySelector('#admin-route-desk').value = row.current_desk || row.assigned_desk || 'desk1';
     const routeDesk = document.querySelector('#admin-route-desk');
     const routeSelect = ensureAssigneeControl('admin-route-assignee', 'Assign to employee', routeDesk);
@@ -2166,11 +2171,14 @@ function configureWorkflow(row) {
   const routeResult = document.querySelector('#admin-route-result');
   routeResult.hidden = true;
   routeResult.textContent = '';
-  document.querySelector('.request-document-card').hidden = Boolean(row.deleted_at);
+  document.querySelector('.request-document-card').hidden = Boolean(row.deleted_at) || terminalWithoutDisbursed;
   document.querySelector('#delete-detail-application').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
+  const staffDecisionCard = document.querySelector('#staff-decision-card');
   const rejectButton = document.querySelector('#reject-application');
-  const desk1Intake = staffRole === 'desk1' && stage === 'desk1_intake';
-  rejectButton.hidden = !desk1Intake;
+  const cancelButton = document.querySelector('#cancel-by-kemlan');
+  staffDecisionCard.hidden = !canStaffReject;
+  rejectButton.hidden = !canStaffReject;
+  cancelButton.hidden = !canDesk1Cancel;
   rejectButton.disabled = false;
   rejectButton.textContent = 'Reject application';
   const config = {
@@ -2331,27 +2339,32 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   finally { button.disabled = false; }
 });
 
-document.querySelector('#reject-application').addEventListener('click', async event => {
+async function saveStaffDecision(status, note, button) {
   if (!selectedApplication) return;
-  const notes = document.querySelector('#workflow-notes').value.trim();
-  const error = document.querySelector('#workflow-error');
+  const error = document.querySelector('#staff-decision-error');
   error.hidden = true;
-  const button = event.currentTarget;
   button.disabled = true;
   try {
     const response = await fetch(`${URL}/rest/v1/rpc/set_application_status`, {
       method: 'POST', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_application_id: selectedApplication.id, p_status: 'rejected', p_notes: notes })
+      body: JSON.stringify({ p_application_id: selectedApplication.id, p_status: status, p_notes: note || null })
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.message || 'Could not reject this application. Apply the Desk 1 rejection migration in Supabase, then retry.');
-    const rejectedApplicationId = selectedApplication.id;
-    selectedApplication.status = 'rejected';
+    if (!response.ok) throw new Error(result.message || `Could not ${status} this application. Apply the latest staff status migration, then retry.`);
+    const applicationId = selectedApplication.id;
+    selectedApplication.status = status;
     await loadApplications();
     detailsModal.close();
-    await sendRejectionEmailIfNeeded(rejectedApplicationId, 'rejected');
+    if (status === 'rejected') await sendRejectionEmailIfNeeded(applicationId, status);
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
   finally { button.disabled = false; }
+}
+
+document.querySelector('#reject-application').addEventListener('click', event => {
+  void saveStaffDecision('rejected', '', event.currentTarget);
+});
+document.querySelector('#cancel-by-kemlan').addEventListener('click', event => {
+  void saveStaffDecision('cancelled', 'Cancelled by Kemlan.', event.currentTarget);
 });
 
 document.querySelector('#save-detail-status').addEventListener('click', async event => {
