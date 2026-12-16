@@ -946,8 +946,12 @@ async function refreshTransferNotifications() {
         }
         document.querySelector('#transfer-notifications-panel').hidden = true;
         document.querySelector('#transfer-notifications-toggle').setAttribute('aria-expanded','false');
+        await loadApplications();
         const row = applicationRows.find(application => application.id === item.application_id);
-        if (row) showDetails(row);
+        if (row) {
+          if (staffRole !== 'admin' && row.assigned_to === currentUserId) setAdminPage('desk',{desk:staffRole});
+          showDetails(row);
+        }
         void refreshTransferNotifications();
       });
       list.append(button);
@@ -1022,6 +1026,21 @@ async function loadApplications() {
   });
   if (!response.ok) throw new Error(response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
+  // Fetch the signed-in employee’s claimed files explicitly as well. This is
+  // resilient to older desk routing labels and the matching RLS policy grants
+  // each staff member access only to their own assigned rows.
+  if (staffRole !== 'admin' && currentUserId) {
+    const ownResponse = await fetch(`${URL}/rest/v1/loan_applications?select=*&assigned_to=eq.${encodeURIComponent(currentUserId)}&deleted_at=is.null&order=created_at.desc&limit=1000`, {
+      headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
+    });
+    if (ownResponse.ok) {
+      const ownApplications = await ownResponse.json();
+      const byId = new Map(applications.map(row=>[row.id,row]));
+      ownApplications.forEach(row=>byId.set(row.id,row));
+      applications.splice(0,applications.length,...byId.values());
+      applications.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    }
+  }
   applicationRows = applications;
   const summary = summarizeApplications(applications);
   renderNavbarNotifications(applications, summary);
