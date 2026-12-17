@@ -19,6 +19,29 @@ const PUBLIC_DRAFT_KEY = 'kemlan_public_application_draft_v1';
 const draftStatus = document.querySelector('#application-draft-status');
 let publicDraftTimer = null;
 
+const policyDialog = document.querySelector('#policy-document-dialog');
+const policyFrame = document.querySelector('#policy-document-frame');
+const policyTitle = document.querySelector('#policy-document-title');
+const policyNewTab = document.querySelector('#policy-document-new-tab');
+if (policyDialog && policyFrame && policyTitle && policyNewTab) {
+  document.querySelectorAll('.policy-document-link').forEach(link => {
+    link.addEventListener('click', event => {
+      event.preventDefault();
+      event.stopPropagation();
+      policyTitle.textContent = link.dataset.policyTitle || 'Policy document';
+      policyFrame.title = policyTitle.textContent;
+      policyFrame.src = link.href;
+      policyNewTab.href = link.href;
+      policyDialog.showModal();
+    });
+  });
+  document.querySelector('#close-policy-document')?.addEventListener('click', () => policyDialog.close());
+  policyDialog.addEventListener('click', event => {
+    if (event.target === policyDialog) policyDialog.close();
+  });
+  policyDialog.addEventListener('close', () => { policyFrame.src = 'about:blank'; });
+}
+
 function savePublicDraft() {
   window.clearTimeout(publicDraftTimer);
   publicDraftTimer = window.setTimeout(() => {
