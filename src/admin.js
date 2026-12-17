@@ -744,6 +744,20 @@ async function flushDesk1VerificationDraft() {
   }
 }
 
+async function confirmDesk1AiReviewForHandoff() {
+  const aiReview = selectedApplication?.desk1_verification_report?.ai_review;
+  if (!aiReview) return;
+  const query = new URLSearchParams({select:'desk1_verification_report',id:`eq.${selectedApplication.id}`,limit:'1'});
+  const response = await fetch(`${URL}/rest/v1/loan_applications?${query}`,{headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`}});
+  if (!response.ok) throw new Error('Could not verify the Desk 1 AI review draft was saved. Refresh the application and retry the Desk 2 transfer.');
+  const [saved] = await response.json();
+  const savedReview = saved?.desk1_verification_report?.ai_review;
+  if (!savedReview || savedReview.generated_at !== aiReview.generated_at) {
+    throw new Error('The Desk 1 AI review draft is not confirmed in the application record yet. Retry the transfer so Desk 2 receives the saved review.');
+  }
+  selectedApplication.desk1_verification_report = saved.desk1_verification_report;
+}
+
 function collectDesk2Assessment() {
   const root = document.querySelector('#credit-assessment-fields');
   const result = {};
@@ -1884,6 +1898,18 @@ function showDetails(row) {
   const source = document.createElement('p'); source.className = `details-source source-${applicationSource(row)}`;
   source.textContent = applicationSource(row) === 'unknown' ? 'Application source was not recorded for this older submission.' : `Application received through ${applicationSource(row) === 'qr' ? 'QR code' : 'website / direct link'}`;
   fields.prepend(source);
+  const desk1AiReview = row.desk1_verification_report?.ai_review;
+  if (row.workflow_stage !== 'desk1_intake' && desk1AiReview) {
+    const handoffPanel = document.createElement('section'); handoffPanel.className = 'desk1-ai-handoff-panel';
+    const handoffHeading = document.createElement('div'); handoffHeading.className = 'desk1-ai-handoff-heading';
+    const handoffTitle = document.createElement('h3'); handoffTitle.textContent = 'Desk 1 AI review attached to handoff';
+    const handoffHint = document.createElement('p'); handoffHint.textContent = 'This saved evidence review traveled with the application. Desk 2 should verify each source and document observation.';
+    handoffHeading.append(handoffTitle,handoffHint);
+    const handoffResults = document.createElement('div'); handoffResults.className = 'desk1-ai-review-result';
+    renderDesk1AiReviewResult(handoffResults,desk1AiReview);
+    handoffPanel.append(handoffHeading,handoffResults);
+    source.after(handoffPanel);
+  }
   const historyHeading = document.createElement('h3'); historyHeading.className = 'uploaded-heading'; historyHeading.textContent = 'Status history'; fields.append(historyHeading);
   const historyList = document.createElement('div'); historyList.className = 'status-history-list'; historyList.textContent = 'Loading status history…'; fields.append(historyList);
   void loadStatusHistory(row.id, historyList);
@@ -2515,7 +2541,10 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   }
   button.disabled = true;
   try {
-    if (rpc === 'transfer_desk1_application_to_desk2') await flushDesk1VerificationDraft();
+    if (rpc === 'transfer_desk1_application_to_desk2') {
+      await flushDesk1VerificationDraft();
+      await confirmDesk1AiReviewForHandoff();
+    }
     if (rpc === 'submit_desk2_application_to_admin') await flushDesk2AssessmentDraft();
     const response = await fetch(`${URL}/rest/v1/rpc/${rpc}`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:JSON.stringify(rpcBody) });
     const result = await response.json().catch(() => ({}));
