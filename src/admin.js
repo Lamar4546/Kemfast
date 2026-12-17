@@ -2354,7 +2354,7 @@ function configureWorkflow(row) {
   const terminalWithoutDisbursed = ['rejected','fraud','cancelled','disbursed'].includes(status);
   const assignedToCurrentDesk = (row.current_desk || row.assigned_desk) === staffRole;
   const canStaffReject = isDeskWorker && !row.deleted_at && !terminalWithoutDisbursed && ownsApplication && assignedToCurrentDesk;
-  const canDesk1Cancel = canStaffReject && staffRole === 'desk1';
+  const canDeskCancelKemlan = canStaffReject && ['desk1','desk2'].includes(staffRole);
   const canCancelByApplicant = canStaffReject;
   const availableForDesk = isDeskWorker && roleStageMatch && (!row.assigned_to || ownsApplication);
   const eligible = !row.deleted_at && !terminalWithoutDisbursed && (staffRole === 'admin' ? ['desk1_intake','desk2_review','admin_review','desk3_agreement'].includes(stage) : availableForDesk);
@@ -2391,7 +2391,7 @@ function configureWorkflow(row) {
   const applicantCancelButton = document.querySelector('#cancel-by-applicant');
   staffDecisionCard.hidden = !canStaffReject;
   rejectButton.hidden = !canStaffReject;
-  cancelButton.hidden = !canDesk1Cancel;
+  cancelButton.hidden = !canDeskCancelKemlan;
   applicantCancelButton.hidden = !canCancelByApplicant;
   rejectButton.disabled = false;
   rejectButton.textContent = 'Reject application';
