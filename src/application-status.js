@@ -67,7 +67,7 @@ const NORMAL_TRANSITIONS = Object.freeze({
 export function validateStatusTransition(oldStatus, newStatus, { role = null, note = '' } = {}) {
   const from = oldStatus === 'pending_approval' ? 'processing' : oldStatus === 'new' ? 'completed' : oldStatus;
   const reasonRequired = ['fraud', 'cancelled'].includes(newStatus)
-    || (CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus));
+    || (newStatus !== 'processing' && CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus));
   if (!APPLICATION_STATUSES.includes(newStatus)) return { ok: false, error: 'Choose a valid application status.' };
   if (from === newStatus) return { ok: true, noChange: true };
   if (reasonRequired && !String(note || '').trim()) return { ok: false, error: `Add a reason before changing the status to ${newStatus}.` };
