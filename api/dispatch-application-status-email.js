@@ -42,7 +42,20 @@ export default async function handler(req,res) {
           method:'POST',headers:{...privileged,'Content-Type':'application/json',Prefer:'return=minimal'},
           body:JSON.stringify({application_id:applicationId,event_type:'applicant_cancelled'})
         });
-        if (!queueResponse.ok) return json(res,502,{error:'Could not queue the applicant cancellation email.'});
+        if (!queueResponse.ok) {
+          const queueError = await queueResponse.json().catch(()=>({}));
+          // Two quick clicks can race between the existence check and insert.
+          // The unique index means one insert wins; let the other continue with it.
+          if (queueResponse.status !== 409) {
+            console.error('Could not queue applicant cancellation email:',queueResponse.status,queueError.message || queueError.details || queueError.code || '');
+            const hint = queueResponse.status === 400 || queueResponse.status === 404
+              ? ' Apply the applicant cancellation email migration in Supabase.'
+              : '';
+            return json(res,502,{error:`Could not queue the applicant cancellation email (Supabase ${queueResponse.status}).${hint}`});
+          }
+          const racedEvent = await fetch(`${base}/rest/v1/application_email_events?${existingQuery}`,{headers:privileged});
+          if (!racedEvent.ok || !(await racedEvent.json()).length) return json(res,502,{error:'Could not confirm the applicant cancellation email in the queue.'});
+        }
       }
     }
     const query = new URLSearchParams({select:'id,application_id,event_type,email_status,attempt_count',application_id:`eq.${applicationId}`,event_type:requestedEventType ? 'eq.applicant_cancelled' : 'in.(processing_started,fraud_cancelled)',email_status:'in.(pending,failed)',order:'created_at.asc',limit:'5'});
