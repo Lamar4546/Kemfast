@@ -165,7 +165,9 @@ FORM.addEventListener('submit', async event => {
   delete values.consent;
   values.marketing_consent = data.has('marketing_consent');
   values.whatsapp_document_updates_consent = data.has('whatsapp_document_updates_consent');
-  values.ai_processing_consent = data.has('ai_processing_consent');
+  // The required Terms and Privacy Policy agreement includes the AI review
+  // disclosure displayed next to it on the final form step.
+  values.ai_processing_consent = data.has('consent');
   values.net_pay = Number(values.net_pay);
   values.loan_amount = Number(values.loan_amount);
   try {

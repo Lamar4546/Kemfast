@@ -502,12 +502,12 @@ function renderDesk1Verification(row) {
   aiCopy.append(aiTitle,aiHint);
   const aiButton = document.createElement('button'); aiButton.type = 'button'; aiButton.className = 'button button-primary desk1-ai-review-button';
   aiButton.textContent = report.ai_review ? 'Refresh AI review' : 'Generate AI review';
-  aiButton.disabled = row.ai_processing_consent !== true;
+  aiButton.disabled = row.terms_accepted !== true;
   aiHeader.append(aiCopy,aiButton); aiPanel.append(aiHeader);
   const aiMessage = document.createElement('p'); aiMessage.className = 'desk1-ai-review-message'; aiMessage.setAttribute('aria-live','polite');
-  aiMessage.textContent = row.ai_processing_consent === true
+  aiMessage.textContent = row.terms_accepted === true
     ? 'AI output is a draft only; verify each source and observation. It cannot change the application status or make a lending decision.'
-    : 'The applicant did not opt in to AI-assisted review. Complete this Desk 1 review manually.';
+    : 'The application does not show accepted Terms and Privacy Policy. Complete this Desk 1 review manually.';
   aiPanel.append(aiMessage);
   const aiResult = document.createElement('div'); aiResult.className = 'desk1-ai-review-result'; aiPanel.append(aiResult);
   renderDesk1AiReviewResult(aiResult,report.ai_review);
@@ -550,14 +550,33 @@ function renderDesk1Verification(row) {
   root.hidden = false;
 }
 
+function getDesk1AiReviewData(review) {
+  if (!review) return null;
+  if (review.report_data && typeof review.report_data === 'object') return review.report_data;
+  const raw = String(review.report_text || '').trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,'');
+  for (const candidate of [raw, (() => { const start=raw.indexOf('{'), end=raw.lastIndexOf('}'); return start>=0&&end>start ? raw.slice(start,end+1) : ''; })()]) {
+    if (!candidate) continue;
+    try {
+      let parsed = JSON.parse(candidate);
+      if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch {}
+  }
+  return null;
+}
+
 function renderDesk1AiReviewResult(target,review) {
   target.replaceChildren();
   if (!review?.report_text && !review?.report_data) return;
-  let data = review.report_data;
-  if (!data && review.report_text) { try { data = JSON.parse(review.report_text); } catch {} }
+  const data = getDesk1AiReviewData(review);
   if (data && typeof data === 'object') {
     for (const [headingText,items] of [['Document observations',data.document_observations],['Public-source findings',data.findings]]) {
-      if (!Array.isArray(items) || !items.length) continue;
+      if (!Array.isArray(items) || !items.length) {
+        if (headingText === 'Public-source findings') {
+          const empty = document.createElement('p'); empty.className = 'desk1-ai-review-meta'; empty.textContent = 'No relevant public-source findings were verified in this search.'; target.append(empty);
+        }
+        continue;
+      }
       const heading = document.createElement('strong'); heading.className = 'desk1-ai-sources-title'; heading.textContent = headingText; target.append(heading);
       const list = document.createElement('ul'); list.className = 'desk1-ai-sources';
       for (const finding of items) {
@@ -780,7 +799,16 @@ function formatDesk1VerificationReport(report) {
   if (report._draft_saved_at) lines.unshift(`Draft autosaved ${dateTimeLabel(report._draft_saved_at)}`);
   if (report._submitted_at) lines.unshift(`Desk 1 report handed to Desk 2 ${dateTimeLabel(report._submitted_at)}`);
   if (report.ai_review?.report_text) {
-    lines.push('AI-assisted evidence review — staff verification required',report.ai_review.report_text);
+    const aiData = getDesk1AiReviewData(report.ai_review);
+    lines.push('AI-assisted evidence review — staff verification required');
+    if (aiData) {
+      lines.push('Document observations');
+      for (const item of aiData.document_observations || []) lines.push(`${item.document || 'Document'}: ${item.observation || ''}${item.needs_human_check ? ' · Staff verification required' : ''}`);
+      lines.push('Public-source findings');
+      for (const item of aiData.findings || []) lines.push(`${item.source_type || 'Record'}: ${item.summary || ''}${item.date ? ` · ${item.date}` : ''}${item.identity_evidence ? ` · Identity match: ${item.identity_evidence}` : ''}${item.url ? ` · ${item.url}` : ''}`);
+      if (!(aiData.findings || []).length) lines.push('No relevant public-source findings were verified in the search.');
+      if (aiData.limitations) lines.push(`Limitations: ${aiData.limitations}`);
+    } else lines.push(report.ai_review.report_text);
     if (Array.isArray(report.ai_review.citations) && report.ai_review.citations.length) lines.push('Sources to verify:',...report.ai_review.citations.map(source=>`${source.title || source.url}: ${source.url}`));
     if (Array.isArray(report.ai_review.documents_reviewed) && report.ai_review.documents_reviewed.length) lines.push(`Files reviewed: ${report.ai_review.documents_reviewed.join(', ')}`);
     lines.push(`AI review generated: ${dateTimeLabel(report.ai_review.generated_at)}`);
@@ -2115,10 +2143,27 @@ function printDesk1VerificationReport(row,report) {
     section.append(grid); sheet.append(section);
   }
   const aiReview = report.ai_review || row.desk1_verification_report?.ai_review;
-  if (aiReview?.report_text) {
+  if (aiReview?.report_text || aiReview?.report_data) {
     const section = document.createElement('section'); section.className = 'print-section print-assessment-section';
     const heading = document.createElement('h2'); heading.textContent = 'AI-assisted evidence review · staff verification required';
-    const text = document.createElement('p'); text.style.whiteSpace = 'pre-wrap'; text.textContent = aiReview.report_text; section.append(heading,text);
+    section.append(heading);
+    const reviewData = getDesk1AiReviewData(aiReview);
+    if (reviewData) {
+      for (const [title,items] of [['Document observations',reviewData.document_observations],['Public-source findings',reviewData.findings]]) {
+        const subheading = document.createElement('h3'); subheading.textContent = title; section.append(subheading);
+        if (!Array.isArray(items) || !items.length) { const none=document.createElement('p'); none.textContent=title==='Public-source findings'?'No relevant public-source findings were verified in the search.':'No document observations recorded.'; section.append(none); continue; }
+        for (const finding of items) {
+          const line = document.createElement('p');
+          line.textContent = title === 'Document observations'
+            ? `${finding.document || 'Document'}: ${finding.observation || ''}${finding.needs_human_check ? ' (staff verification required)' : ''}`
+            : `${finding.source_type || 'Record'}: ${finding.summary || ''}${finding.date ? ` · ${finding.date}` : ''}${finding.identity_evidence ? ` · Identity match: ${finding.identity_evidence}` : ''}${finding.url ? ` · ${finding.url}` : ''}`;
+          section.append(line);
+        }
+      }
+      if (reviewData.limitations) { const note=document.createElement('p'); note.textContent=reviewData.limitations; section.append(note); }
+    } else {
+      const text = document.createElement('p'); text.style.whiteSpace = 'pre-wrap'; text.textContent = aiReview.report_text; section.append(text);
+    }
     if (Array.isArray(aiReview.citations) && aiReview.citations.length) {
       const sources = document.createElement('div'); const label = document.createElement('strong'); label.textContent = 'Web sources to verify'; sources.append(label);
       for (const citation of aiReview.citations) { const line = document.createElement('p'); line.textContent = `${citation.title || citation.url}: ${citation.url}`; sources.append(line); }
