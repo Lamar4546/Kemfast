@@ -3,26 +3,12 @@ const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '
 const serviceHeaders = key => key.startsWith('sb_secret_') ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` };
 
 async function updateRejectionEmailDelivery(base, headers, applicationId, historyId, status, error = null) {
-  // The caller has already verified the staff session, the application, and
-  // the rejected status-history event. Use the server-only key for this single
-  // audit-row update so delivery does not depend on a staff RPC grant/schema cache.
-  const query = new URLSearchParams({
-    id: `eq.${historyId}`,
-    application_id: `eq.${applicationId}`,
-    new_status: 'eq.rejected',
-    rejection_email_status: status === 'sending' ? 'in.(pending,failed)' : 'eq.sending'
-  });
-  const patch = status === 'sending'
-    ? { rejection_email_status: 'sending', rejection_email_error: null }
-    : {
-        rejection_email_status: status,
-        rejection_email_sent_at: status === 'sent' ? new Date().toISOString() : null,
-        rejection_email_error: status === 'failed' ? String(error || 'Email delivery failed').slice(0, 500) : null
-      };
-  return fetch(`${base}/rest/v1/application_status_history?${query}`, {
-    method: 'PATCH',
-    headers: { ...headers, 'Content-Type': 'application/json', Prefer: 'return=representation' },
-    body: JSON.stringify(patch)
+  // The server has already verified the caller's staff session and rejected
+  // application. A server-only RPC avoids relying on table-level UPDATE grants.
+  return fetch(`${base}/rest/v1/rpc/update_rejection_email_delivery_server`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_application_id: applicationId, p_history_id: historyId, p_status: status, p_error: error })
   });
 }
 
@@ -84,10 +70,10 @@ export default async function handler(req, res) {
     if (!claimResponse.ok) {
       const details = await claimResponse.text().catch(() => '');
       console.error('Rejection email delivery claim failed:', claimResponse.status, details.slice(0, 1000));
-      return json(res, 502, { error: `Could not prepare the rejection email for delivery (Supabase ${claimResponse.status}). Check SUPABASE_SECRET_KEY and the rejection email delivery columns.` });
+      return json(res, 502, { error: `Could not prepare the rejection email for delivery (Supabase ${claimResponse.status}). Verify SUPABASE_SECRET_KEY and apply the server rejection-email delivery migration.` });
     }
-    const claimedRows = await claimResponse.json().catch(() => []);
-    if (!claimedRows.length) return json(res, 409, { error: 'This rejection email is already being sent or has already been handled.' });
+    const claimed = await claimResponse.json().catch(() => false);
+    if (claimed !== true) return json(res, 409, { error: 'This rejection email is already being sent or has already been handled.' });
 
     const reference = escapeHtml(application.id.slice(0, 8).toUpperCase());
     const applicantName = escapeHtml([application.first_name, application.last_name].filter(Boolean).join(' ').trim() || 'Applicant');
@@ -116,7 +102,7 @@ export default async function handler(req, res) {
 
     const saved = await updateRejectionEmailDelivery(base, privilegedHeaders, applicationId, history.id, 'sent');
     if (!saved.ok) return json(res, 502, { error: 'Email was sent, but its delivery status could not be recorded. Retrying is safe.' });
-    if (!(await saved.json().catch(() => [])).length) return json(res, 502, { error: 'Email was sent, but its delivery status could not be recorded. Retrying is safe.' });
+    if (await saved.json().catch(() => false) !== true) return json(res, 502, { error: 'Email was sent, but its delivery status could not be recorded. Retrying is safe.' });
     return json(res, 200, { ok: true });
   } catch {
     return json(res, 502, { error: 'Could not send the rejection notification. Please retry from the application.' });
