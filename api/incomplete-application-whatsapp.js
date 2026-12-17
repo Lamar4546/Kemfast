@@ -84,11 +84,12 @@ export default async function handler(req, res) {
     if (!application) return json(res, 404, { error: 'Application not found.' });
     if (!application.whatsapp_document_updates_consent) return json(res, 200, { sent: false, reason: 'No WhatsApp consent.' });
     const missing = missingDocuments(application);
-    if (!missing.length || application.status !== 'incomplete') return json(res, 200, { sent: false, reason: 'Application is complete.' });
+    if (!missing.length) return json(res, 200, { sent: false, reason: 'Application is complete.' });
+    if (application.status !== 'incomplete') return json(res, 200, { sent: false, reason: 'Application is not incomplete.' });
     const phone = jamaicanWhatsAppNumber(application.phone);
     if (!phone) return json(res, 400, { error: 'Applicant phone number is not a valid Jamaican WhatsApp number.' });
 
-    const claim = await fetch(`${base}/rest/v1/loan_applications?id=eq.${encodeURIComponent(applicationId)}&whatsapp_document_followup_status=eq.not_sent`, {
+    const claim = await fetch(`${base}/rest/v1/loan_applications?id=eq.${encodeURIComponent(applicationId)}&whatsapp_document_followup_status=in.(not_sent,failed)`, {
       method: 'PATCH', headers: { ...headers, Prefer: 'return=representation' }, body: JSON.stringify({ whatsapp_document_followup_status: 'sending', whatsapp_document_followup_error: null })
     });
     if (!claim.ok) return json(res, 502, { error: 'Could not reserve the follow-up message.' });

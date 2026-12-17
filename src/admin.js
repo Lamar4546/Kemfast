@@ -659,7 +659,25 @@ async function runDesk1AiReview(button,message,target,row) {
     selectedApplication.desk1_verification_report = saved;
     const stored = applicationRows.find(item=>item.id===row.id); if (stored) stored.desk1_verification_report = saved;
     renderDesk1AiReviewResult(target,result.review);
-    message.textContent = 'Draft saved with the Desk 1 report. Verify each source and observation before transferring.';
+    let followupMessage = '';
+    try {
+      // The endpoint sends only when the application is still incomplete,
+      // documents are missing, WhatsApp follow-up was accepted, and no prior
+      // successful or in-flight message already exists.
+      const followupResponse = await fetch('/api/incomplete-application-whatsapp',{
+        method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({applicationId:row.id})
+      });
+      const followup = await followupResponse.json().catch(()=>({}));
+      if (!followupResponse.ok) followupMessage = ` WhatsApp follow-up was not sent: ${followup.error || 'the messaging service is not configured.'}`;
+      else if (followup.sent) followupMessage = ' A secure upload link and missing-document message were sent by WhatsApp.';
+      else if (followup.reason === 'No WhatsApp consent.') followupMessage = ' No WhatsApp was sent because the applicant did not consent to missing-document messages.';
+      else if (followup.reason === 'A follow-up was already attempted.') followupMessage = ' No duplicate WhatsApp was sent; a follow-up was already attempted.';
+      else if (followup.reason === 'Application is complete.') followupMessage = ' No WhatsApp was needed because all required documents are present.';
+      else if (followup.reason === 'Application is not incomplete.') followupMessage = ' No WhatsApp was sent because the application is not marked incomplete.';
+    } catch {
+      followupMessage = ' The WhatsApp service could not be reached, so no upload link was sent.';
+    }
+    message.textContent = `Desk 1 AI review saved. Verify each source and observation before transferring.${followupMessage}`;
     button.textContent = 'Refresh AI review';
   } catch (error) {
     message.textContent = error.message;
