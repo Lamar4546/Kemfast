@@ -65,6 +65,7 @@ export default async function handler(req, res) {
     const history = (await historyResponse.json())[0];
     if (!history || history.new_status !== 'rejected' || !history.rejection_email_status) return json(res, 409, { error: 'No pending rejection email exists for this application.' });
     if (history.rejection_email_status === 'sent') return json(res, 200, { ok: true, alreadySent: true });
+    if (history.rejection_email_status === 'sending') return json(res, 200, { ok: true, alreadySending: true });
 
     const claimResponse = await updateRejectionEmailDelivery(base, privilegedHeaders, applicationId, history.id, 'sending');
     if (!claimResponse.ok) {

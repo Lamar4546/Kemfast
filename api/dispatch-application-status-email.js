@@ -3,6 +3,22 @@ import { sendApplicantEmail } from '../lib/applicant-email.js';
 const json = (res,status,body) => res.status(status).setHeader('Content-Type','application/json; charset=utf-8').send(JSON.stringify(body));
 const serviceHeaders = key => key.startsWith('sb_secret_') ? { apikey:key } : { apikey:key,Authorization:`Bearer ${key}` };
 
+async function ensureEmailEvent(base,headers,applicationId,eventType) {
+  const query = new URLSearchParams({select:'id',application_id:`eq.${applicationId}`,event_type:`eq.${eventType}`,limit:'1'});
+  let response = await fetch(`${base}/rest/v1/application_email_events?${query}`,{headers});
+  if (!response.ok) return {ok:false,status:response.status};
+  if ((await response.json()).length) return {ok:true};
+  response = await fetch(`${base}/rest/v1/application_email_events`,{
+    method:'POST',headers:{...headers,'Content-Type':'application/json',Prefer:'return=minimal'},
+    body:JSON.stringify({application_id:applicationId,event_type:eventType})
+  });
+  if (!response.ok && response.status !== 409) return {ok:false,status:response.status};
+  // Confirm the queued event after an insert or a concurrent duplicate race.
+  response = await fetch(`${base}/rest/v1/application_email_events?${query}`,{headers});
+  if (!response.ok) return {ok:false,status:response.status};
+  return {ok:(await response.json()).length > 0,status:response.status};
+}
+
 export default async function handler(req,res) {
   if (req.method !== 'POST') { res.setHeader('Allow','POST'); return json(res,405,{error:'Method not allowed.'}); }
   const base = (process.env.SUPABASE_URL || '').replace(/\/$/,'');
@@ -24,41 +40,23 @@ export default async function handler(req,res) {
     const staffResponse = await fetch(`${base}/rest/v1/admin_users?select=role&user_id=eq.${encodeURIComponent(user.id)}&limit=1`,{headers:authHeaders});
     if (!staffResponse.ok) return json(res,502,{error:'Could not verify staff permissions.'});
     if (!(await staffResponse.json()).length) return json(res,403,{error:'Authorized staff access is required.'});
-    const accessQuery = new URLSearchParams({select:'id',id:`eq.${applicationId}`,limit:'1'});
+    const accessQuery = new URLSearchParams({select:'id,status',id:`eq.${applicationId}`,limit:'1'});
     const accessResponse = await fetch(`${base}/rest/v1/loan_applications?${accessQuery}`,{headers:authHeaders});
     if (!accessResponse.ok) return json(res,502,{error:'Could not verify access to the application.'});
-    if (!(await accessResponse.json()).length) return json(res,404,{error:'Application not found in your staff workspace.'});
-    if (requestedEventType === 'applicant_cancelled') {
-      const applicationQuery = new URLSearchParams({select:'id,status',id:`eq.${applicationId}`,limit:'1'});
-      const cancellationCheck = await fetch(`${base}/rest/v1/loan_applications?${applicationQuery}`,{headers:authHeaders});
-      if (!cancellationCheck.ok) return json(res,502,{error:'Could not verify the cancelled application.'});
-      const [cancelledApplication] = await cancellationCheck.json();
-      if (cancelledApplication?.status !== 'cancelled') return json(res,409,{error:'The application must be cancelled before its email is sent.'});
-      const existingQuery = new URLSearchParams({select:'id',application_id:`eq.${applicationId}`,event_type:'eq.applicant_cancelled',limit:'1'});
-      const existingResponse = await fetch(`${base}/rest/v1/application_email_events?${existingQuery}`,{headers:privileged});
-      if (!existingResponse.ok) return json(res,502,{error:'Could not check the cancellation email queue.'});
-      if (!(await existingResponse.json()).length) {
-        const queueResponse = await fetch(`${base}/rest/v1/application_email_events`,{
-          method:'POST',headers:{...privileged,'Content-Type':'application/json',Prefer:'return=minimal'},
-          body:JSON.stringify({application_id:applicationId,event_type:'applicant_cancelled'})
-        });
-        if (!queueResponse.ok) {
-          const queueError = await queueResponse.json().catch(()=>({}));
-          // Two quick clicks can race between the existence check and insert.
-          // The unique index means one insert wins; let the other continue with it.
-          if (queueResponse.status !== 409) {
-            console.error('Could not queue applicant cancellation email:',queueResponse.status,queueError.message || queueError.details || queueError.code || '');
-            const hint = queueResponse.status === 400 || queueResponse.status === 404
-              ? ' Apply the applicant cancellation email migration in Supabase.'
-              : '';
-            return json(res,502,{error:`Could not queue the applicant cancellation email (Supabase ${queueResponse.status}).${hint}`});
-          }
-          const racedEvent = await fetch(`${base}/rest/v1/application_email_events?${existingQuery}`,{headers:privileged});
-          if (!racedEvent.ok || !(await racedEvent.json()).length) return json(res,502,{error:'Could not confirm the applicant cancellation email in the queue.'});
-        }
-      }
+    const [application] = await accessResponse.json();
+    if (!application) return json(res,404,{error:'Application not found in your staff workspace.'});
+    const eventType = requestedEventType || (application.status === 'processing' ? 'processing_started' : application.status === 'fraud' ? 'fraud_cancelled' : null);
+    if (!eventType) return json(res,409,{error:'This application has no sendable status email.'});
+    if (requestedEventType === 'applicant_cancelled' && application.status !== 'cancelled') return json(res,409,{error:'The application must be cancelled before its email is sent.'});
+    if (!requestedEventType && !['processing','fraud'].includes(application.status)) return json(res,409,{error:'The application is no longer in the email-triggering status.'});
+    const queued = await ensureEmailEvent(base,privileged,applicationId,eventType);
+    if (!queued.ok) {
+      console.error('Could not ensure applicant status email queue event:',queued.status,eventType,applicationId);
+      const label = eventType === 'applicant_cancelled' ? 'cancellation' : 'status';
+      const hint = [400,404].includes(queued.status) ? ' Apply the latest applicant email queue migration in Supabase.' : '';
+      return json(res,502,{error:`Could not queue the applicant ${label} email (Supabase ${queued.status}).${hint}`});
     }
-    const query = new URLSearchParams({select:'id,application_id,event_type,email_status,attempt_count',application_id:`eq.${applicationId}`,event_type:requestedEventType ? 'eq.applicant_cancelled' : 'in.(processing_started,fraud_cancelled)',email_status:'in.(pending,failed)',order:'created_at.asc',limit:'5'});
+    const query = new URLSearchParams({select:'id,application_id,event_type,email_status,attempt_count',application_id:`eq.${applicationId}`,event_type:`eq.${eventType}`,email_status:'in.(pending,failed)',order:'created_at.asc',limit:'5'});
     const eventResponse = await fetch(`${base}/rest/v1/application_email_events?${query}`,{headers:privileged});
     if (!eventResponse.ok) return json(res,502,{error:'Could not load the queued status email.'});
     const events = await eventResponse.json();
@@ -82,13 +80,14 @@ export default async function handler(req,res) {
         const [application] = await applicationResponse.json();
         if (!application) throw new Error('Application not found.');
         const providerId = await sendApplicantEmail(application,event);
-        await fetch(`${base}/rest/v1/application_email_events?id=eq.${encodeURIComponent(event.id)}`,{
-          method:'PATCH',headers:{...privileged,'Content-Type':'application/json'},
+        const sentUpdate = await fetch(`${base}/rest/v1/application_email_events?id=eq.${encodeURIComponent(event.id)}&email_status=eq.sending`,{
+          method:'PATCH',headers:{...privileged,'Content-Type':'application/json',Prefer:'return=representation'},
           body:JSON.stringify({email_status:'sent',provider_message_id:providerId,sent_at:new Date().toISOString(),last_error:null})
         });
+        if (!sentUpdate.ok || !(await sentUpdate.json().catch(()=>[])).length) throw new Error(`Email was sent but its queue status could not be saved (Supabase ${sentUpdate.status}).`);
         sent++;
       } catch (error) {
-        await fetch(`${base}/rest/v1/application_email_events?id=eq.${encodeURIComponent(event.id)}`,{
+        await fetch(`${base}/rest/v1/application_email_events?id=eq.${encodeURIComponent(event.id)}&email_status=eq.sending`,{
           method:'PATCH',headers:{...privileged,'Content-Type':'application/json'},
           body:JSON.stringify({email_status:'failed',last_error:String(error.message || 'Email delivery failed').slice(0,500)})
         });
@@ -96,7 +95,8 @@ export default async function handler(req,res) {
       }
     }
     return json(res,200,{ok:true,sent});
-  } catch {
+  } catch (error) {
+    console.error('Applicant status email dispatch failed:',String(error?.message || error).slice(0,500));
     return json(res,502,{error:'Could not dispatch the application status email.'});
   }
 }
