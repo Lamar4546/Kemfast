@@ -1,11 +1,28 @@
 const json = (res, status, body) => res.status(status).setHeader('Content-Type', 'application/json; charset=utf-8').send(JSON.stringify(body));
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+const serviceHeaders = key => key.startsWith('sb_secret_') ? { apikey: key } : { apikey: key, Authorization: `Bearer ${key}` };
 
-async function updateRejectionEmailDelivery(base, headers, historyId, status, error = null) {
-  return fetch(`${base}/rest/v1/rpc/update_rejection_email_delivery`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ p_history_id: historyId, p_status: status, p_error: error })
+async function updateRejectionEmailDelivery(base, headers, applicationId, historyId, status, error = null) {
+  // The caller has already verified the staff session, the application, and
+  // the rejected status-history event. Use the server-only key for this single
+  // audit-row update so delivery does not depend on a staff RPC grant/schema cache.
+  const query = new URLSearchParams({
+    id: `eq.${historyId}`,
+    application_id: `eq.${applicationId}`,
+    new_status: 'eq.rejected',
+    rejection_email_status: status === 'sending' ? 'in.(pending,failed)' : 'eq.sending'
+  });
+  const patch = status === 'sending'
+    ? { rejection_email_status: 'sending', rejection_email_error: null }
+    : {
+        rejection_email_status: status,
+        rejection_email_sent_at: status === 'sent' ? new Date().toISOString() : null,
+        rejection_email_error: status === 'failed' ? String(error || 'Email delivery failed').slice(0, 500) : null
+      };
+  return fetch(`${base}/rest/v1/application_status_history?${query}`, {
+    method: 'PATCH',
+    headers: { ...headers, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+    body: JSON.stringify(patch)
   });
 }
 
@@ -17,9 +34,11 @@ export default async function handler(req, res) {
 
   const base = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
   const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
+  const secret = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
   const resendKey = process.env.RESEND_API_KEY;
   const from = process.env.EMAIL_FROM;
   if (!base || !anonKey) return json(res, 503, { error: 'Configure the Supabase URL and anon key in Vercel.' });
+  if (!secret) return json(res, 503, { error: 'Configure SUPABASE_SECRET_KEY in Vercel to enable secure rejection email delivery.' });
   if (!resendKey || !from) return json(res, 503, { error: 'Rejection email is not configured. Add RESEND_API_KEY and EMAIL_FROM in Vercel.' });
 
   const token = (req.headers.authorization || '').startsWith('Bearer ') ? req.headers.authorization.slice(7) : '';
@@ -28,6 +47,7 @@ export default async function handler(req, res) {
   if (typeof applicationId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(applicationId)) return json(res, 400, { error: 'Invalid application reference.' });
 
   const authHeaders = { apikey: anonKey, Authorization: `Bearer ${token}` };
+  const privilegedHeaders = serviceHeaders(secret);
   try {
     const userResponse = await fetch(`${base}/auth/v1/user`, { headers: authHeaders });
     if (!userResponse.ok) return json(res, 401, { error: 'Your staff session expired. Please sign in again.' });
@@ -60,12 +80,14 @@ export default async function handler(req, res) {
     if (!history || history.new_status !== 'rejected' || !history.rejection_email_status) return json(res, 409, { error: 'No pending rejection email exists for this application.' });
     if (history.rejection_email_status === 'sent') return json(res, 200, { ok: true, alreadySent: true });
 
-    const claimResponse = await updateRejectionEmailDelivery(base, authHeaders, history.id, 'sending');
+    const claimResponse = await updateRejectionEmailDelivery(base, privilegedHeaders, applicationId, history.id, 'sending');
     if (!claimResponse.ok) {
       const details = await claimResponse.text().catch(() => '');
       console.error('Rejection email delivery claim failed:', claimResponse.status, details.slice(0, 1000));
-      return json(res, 502, { error: `Could not prepare the rejection email for delivery (Supabase ${claimResponse.status}). Apply the rejection-email delivery migration.` });
+      return json(res, 502, { error: `Could not prepare the rejection email for delivery (Supabase ${claimResponse.status}). Check SUPABASE_SECRET_KEY and the rejection email delivery columns.` });
     }
+    const claimedRows = await claimResponse.json().catch(() => []);
+    if (!claimedRows.length) return json(res, 409, { error: 'This rejection email is already being sent or has already been handled.' });
 
     const reference = escapeHtml(application.id.slice(0, 8).toUpperCase());
     const applicantName = escapeHtml([application.first_name, application.last_name].filter(Boolean).join(' ').trim() || 'Applicant');
@@ -87,13 +109,14 @@ export default async function handler(req, res) {
     const emailResult = await emailResponse.json().catch(() => ({}));
     if (!emailResponse.ok) {
       const reason = String(emailResult.message || 'The email provider could not send this message.').slice(0, 500);
-      const failedStatus = await updateRejectionEmailDelivery(base, authHeaders, history.id, 'failed', reason);
+      const failedStatus = await updateRejectionEmailDelivery(base, privilegedHeaders, applicationId, history.id, 'failed', reason);
       if (!failedStatus.ok) console.error('Could not record failed rejection email:', failedStatus.status, (await failedStatus.text().catch(() => '')).slice(0, 1000));
       return json(res, 502, { error: `The application was rejected, but the notification email failed: ${reason}` });
     }
 
-    const saved = await updateRejectionEmailDelivery(base, authHeaders, history.id, 'sent');
+    const saved = await updateRejectionEmailDelivery(base, privilegedHeaders, applicationId, history.id, 'sent');
     if (!saved.ok) return json(res, 502, { error: 'Email was sent, but its delivery status could not be recorded. Retrying is safe.' });
+    if (!(await saved.json().catch(() => [])).length) return json(res, 502, { error: 'Email was sent, but its delivery status could not be recorded. Retrying is safe.' });
     return json(res, 200, { ok: true });
   } catch {
     return json(res, 502, { error: 'Could not send the rejection notification. Please retry from the application.' });
