@@ -2776,19 +2776,19 @@ inviteForm.addEventListener('submit', async event => {
   inviteStatus.textContent = '';
   const button = inviteForm.querySelector('button');
   button.disabled = true;
-  button.textContent = 'Sending invitation…';
+  button.textContent = 'Creating account…';
   const formData = new FormData(inviteForm);
   const email = formData.get('email');
   const role = formData.get('role');
   try {
-    const response = await fetch('/api/staff-invite', {
+    const response = await fetch('/api/staff-create', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-      body: JSON.stringify({ email, role, deskLabel: formData.get('deskLabel') || null })
+      body: JSON.stringify({ email, password: formData.get('password'), role, deskLabel: formData.get('deskLabel') || null })
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || 'Could not send invitation. Please try again.');
-    inviteStatus.textContent = `Invitation sent to ${email}. They will need to set a password from their email.`;
+    if (!response.ok) throw new Error(result.error || 'Could not create the staff account. Please try again.');
+    inviteStatus.textContent = `Staff account created for ${email}. Share the initial password with them securely.`;
     inviteForm.reset();
     document.querySelector('#invite-role').dispatchEvent(new Event('change'));
     if (activePage === 'staff') loadStaffUsers();
@@ -2797,7 +2797,7 @@ inviteForm.addEventListener('submit', async event => {
     inviteStatus.classList.add('error');
   } finally {
     button.disabled = false;
-    button.textContent = 'Send invitation';
+    button.textContent = 'Create account';
   }
 });
 document.querySelector('#close-modal').addEventListener('click', async () => {
