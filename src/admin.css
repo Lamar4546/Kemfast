@@ -256,6 +256,12 @@ body.admin-signed-in>.admin-main{width:100%;max-width:none;margin:0;padding:0}
 
 /* Application review tools based on the supplied dashboard reference. */
 .stat-icon-red{background:#fdecee;color:#c23e4b}
+
+/* Keep the admin row actions together without breaking the Delete label. */
+.view-dashboard .applications-column .table-card th:nth-child(10),
+.view-dashboard .applications-column .table-card td:nth-child(10){width:16%}
+.view-dashboard .applications-column .table-card td.row-actions{white-space:nowrap;flex-wrap:nowrap;gap:6px}
+.view-dashboard .applications-column .row-actions .delete-application{flex:0 0 auto;min-width:64px;padding-inline:8px;white-space:nowrap}
 .status-rejected{background:#fde5e7;color:#a62a38}
 #breakdown-rejected-bar{background:#d94b58}
 .table-pagination{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px 20px;border-top:1px solid #e9edf0;color:#62727d;font-size:13px}
