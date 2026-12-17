@@ -570,30 +570,60 @@ function renderDesk1AiReviewResult(target,review) {
   if (!review?.report_text && !review?.report_data) return;
   const data = getDesk1AiReviewData(review);
   if (data && typeof data === 'object') {
-    for (const [headingText,items] of [['Document observations',data.document_observations],['Public-source findings',data.findings]]) {
-      if (!Array.isArray(items) || !items.length) {
-        if (headingText === 'Public-source findings') {
-          const empty = document.createElement('p'); empty.className = 'desk1-ai-review-meta'; empty.textContent = 'No relevant public-source findings were verified in this search.'; target.append(empty);
-        }
-        continue;
-      }
-      const heading = document.createElement('strong'); heading.className = 'desk1-ai-sources-title'; heading.textContent = headingText; target.append(heading);
-      const list = document.createElement('ul'); list.className = 'desk1-ai-sources';
-      for (const finding of items) {
-        const item = document.createElement('li');
-        const text = document.createElement('span');
-        text.textContent = headingText === 'Public-source findings'
-          ? `${finding.source_type || 'Record'}: ${finding.summary || ''}${finding.date ? ` · ${finding.date}` : ''}${finding.identity_evidence ? ` · Identity match: ${finding.identity_evidence}` : ''}`
-          : `${finding.document || 'Document'}: ${finding.observation || ''}${finding.needs_human_check ? ' · Staff check required' : ''}`;
-        item.append(text);
-        if (headingText === 'Public-source findings' && /^https:\/\//i.test(finding.url || '')) {
-          const link = document.createElement('a'); link.href = finding.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = ' Open source'; item.append(link);
-        }
-        list.append(item);
-      }
-      target.append(list);
+    const docs = Array.isArray(data.document_observations) ? data.document_observations : [];
+    const findings = Array.isArray(data.findings) ? data.findings : [];
+    const docsSection = document.createElement('section'); docsSection.className = 'desk1-ai-section';
+    const docsHeading = document.createElement('div'); docsHeading.className = 'desk1-ai-section-heading';
+    const docsIcon = document.createElement('span'); docsIcon.className = 'desk1-ai-section-icon'; docsIcon.textContent = '▤'; docsIcon.setAttribute('aria-hidden','true');
+    const docsTitle = document.createElement('div'); const docsName = document.createElement('h4'); docsName.textContent = 'Document review';
+    const docsCount = document.createElement('small'); docsCount.textContent = `${docs.length} ${docs.length === 1 ? 'file reviewed' : 'files reviewed'}`; docsTitle.append(docsName,docsCount); docsHeading.append(docsIcon,docsTitle); docsSection.append(docsHeading);
+    if (!docs.length) {
+      const empty = document.createElement('p'); empty.className = 'desk1-ai-empty'; empty.textContent = 'No document observations were returned.'; docsSection.append(empty);
     }
-    if (data.limitations) { const note = document.createElement('p'); note.className = 'desk1-ai-review-meta'; note.textContent = data.limitations; target.append(note); }
+    for (const finding of docs) {
+      const card = document.createElement('article'); card.className = 'desk1-ai-card desk1-ai-document-card';
+      const top = document.createElement('div'); top.className = 'desk1-ai-card-top';
+      const name = document.createElement('strong'); name.className = 'desk1-ai-document-name'; name.textContent = finding.document || 'Applicant document';
+      const badge = document.createElement('span'); badge.className = `desk1-ai-badge ${finding.needs_human_check ? 'is-review' : 'is-clear'}`; badge.textContent = finding.needs_human_check ? 'Staff check' : 'No flag noted';
+      top.append(name,badge);
+      const observation = document.createElement('p'); observation.className = 'desk1-ai-card-copy'; observation.textContent = finding.observation || 'No observation provided.';
+      card.append(top,observation); docsSection.append(card);
+    }
+    target.append(docsSection);
+
+    const publicSection = document.createElement('section'); publicSection.className = 'desk1-ai-section';
+    const publicHeading = document.createElement('div'); publicHeading.className = 'desk1-ai-section-heading';
+    const publicIcon = document.createElement('span'); publicIcon.className = 'desk1-ai-section-icon public'; publicIcon.textContent = '↗'; publicIcon.setAttribute('aria-hidden','true');
+    const publicTitle = document.createElement('div'); const publicName = document.createElement('h4'); publicName.textContent = 'Public-source check';
+    const publicCount = document.createElement('small'); publicCount.textContent = `${findings.length} ${findings.length === 1 ? 'relevant finding' : 'relevant findings'}`; publicTitle.append(publicName,publicCount); publicHeading.append(publicIcon,publicTitle); publicSection.append(publicHeading);
+    if (!findings.length) {
+      const empty = document.createElement('div'); empty.className = 'desk1-ai-empty public-empty';
+      const title = document.createElement('strong'); title.textContent = 'No relevant matches verified';
+      const explanation = document.createElement('p'); explanation.textContent = 'The public search completed but did not produce a source that met the identity and relevance checks.';
+      empty.append(title,explanation); publicSection.append(empty);
+    }
+    for (const finding of findings) {
+      const card = document.createElement('article'); card.className = 'desk1-ai-card desk1-ai-finding-card';
+      const top = document.createElement('div'); top.className = 'desk1-ai-card-top';
+      const type = document.createElement('span'); type.className = 'desk1-ai-type'; type.textContent = finding.source_type || 'Public record';
+      top.append(type);
+      if (finding.date) { const date = document.createElement('span'); date.className = 'desk1-ai-date'; date.textContent = finding.date; top.append(date); }
+      const summary = document.createElement('p'); summary.className = 'desk1-ai-card-copy'; summary.textContent = finding.summary || 'No summary provided.';
+      card.append(top,summary);
+      if (finding.identity_evidence) {
+        const identity = document.createElement('div'); identity.className = 'desk1-ai-identity';
+        const identityLabel = document.createElement('strong'); identityLabel.textContent = 'Identity match evidence';
+        const identityText = document.createElement('p'); identityText.textContent = finding.identity_evidence;
+        identity.append(identityLabel,identityText); card.append(identity);
+      }
+      if (/^https:\/\//i.test(finding.url || '')) {
+        const link = document.createElement('a'); link.className = 'desk1-ai-source-link'; link.href = finding.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+        link.textContent = 'Open original source ↗'; card.append(link);
+      }
+      publicSection.append(card);
+    }
+    target.append(publicSection);
+    if (data.limitations) { const note = document.createElement('div'); note.className = 'desk1-ai-limitations'; const label = document.createElement('strong'); label.textContent = 'Review note'; const text = document.createElement('p'); text.textContent = data.limitations; note.append(label,text); target.append(note); }
   } else {
     const pre = document.createElement('pre'); pre.className = 'desk1-ai-review-text'; pre.textContent = review.report_text; target.append(pre);
   }
@@ -604,15 +634,16 @@ function renderDesk1AiReviewResult(target,review) {
     const skipped = document.createElement('p'); skipped.className = 'desk1-ai-review-meta'; skipped.textContent = `Files not analyzed (size/type limits): ${review.documents_skipped.join(', ')}`; target.append(skipped);
   }
   if (Array.isArray(review.citations) && review.citations.length) {
-    const heading = document.createElement('strong'); heading.className = 'desk1-ai-sources-title'; heading.textContent = 'Web sources to verify'; target.append(heading);
-    const list = document.createElement('ul'); list.className = 'desk1-ai-sources';
+    const details = document.createElement('details'); details.className = 'desk1-ai-all-sources';
+    const summary = document.createElement('summary'); summary.textContent = `View all ${review.citations.length} search sources`; details.append(summary);
+    const list = document.createElement('ul');
     for (const source of review.citations) {
       const item = document.createElement('li'); const link = document.createElement('a');
       link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = source.title || source.url;
-      item.append(link); if (source.cited_text) { const excerpt = document.createElement('small'); excerpt.textContent = ` — ${source.cited_text}`; item.append(excerpt); }
+      item.append(link); if (source.cited_text) { const excerpt = document.createElement('small'); excerpt.textContent = source.cited_text; item.append(excerpt); }
       list.append(item);
     }
-    target.append(list);
+    details.append(list); target.append(details);
   }
   const stamp = document.createElement('small'); stamp.className = 'desk1-ai-review-meta'; stamp.textContent = `Generated ${dateTimeLabel(review.generated_at)} · Staff verification required`; target.append(stamp);
 }
