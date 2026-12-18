@@ -1768,6 +1768,108 @@ async function getDocumentLink(row, file, download = false) {
   return result;
 }
 
+function zipCrc32(bytes) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function zipDosTimestamp(date = new Date()) {
+  const year = Math.max(1980, date.getFullYear());
+  return {
+    time: (date.getHours() << 11) | (date.getMinutes() << 5) | Math.floor(date.getSeconds() / 2),
+    date: ((year - 1980) << 9) | ((date.getMonth() + 1) << 5) | date.getDate()
+  };
+}
+
+function makeZipArchive(entries) {
+  const encoder = new TextEncoder();
+  const localParts = [];
+  const centralParts = [];
+  const stamp = zipDosTimestamp();
+  let localOffset = 0;
+  for (const entry of entries) {
+    const name = encoder.encode(entry.name);
+    const bytes = entry.bytes;
+    const crc = zipCrc32(bytes);
+    const local = new Uint8Array(30);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true); localView.setUint16(4, 20, true);
+    localView.setUint16(6, 0x0800, true); localView.setUint16(8, 0, true);
+    localView.setUint16(10, stamp.time, true); localView.setUint16(12, stamp.date, true);
+    localView.setUint32(14, crc, true); localView.setUint32(18, bytes.length, true); localView.setUint32(22, bytes.length, true);
+    localView.setUint16(26, name.length, true); localView.setUint16(28, 0, true);
+    localParts.push(local, name, bytes);
+
+    const central = new Uint8Array(46);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true); centralView.setUint16(4, 20, true); centralView.setUint16(6, 20, true);
+    centralView.setUint16(8, 0x0800, true); centralView.setUint16(10, 0, true);
+    centralView.setUint16(12, stamp.time, true); centralView.setUint16(14, stamp.date, true);
+    centralView.setUint32(16, crc, true); centralView.setUint32(20, bytes.length, true); centralView.setUint32(24, bytes.length, true);
+    centralView.setUint16(28, name.length, true); centralView.setUint16(30, 0, true); centralView.setUint16(32, 0, true);
+    centralView.setUint16(34, 0, true); centralView.setUint16(36, 0, true); centralView.setUint32(38, 0, true);
+    centralView.setUint32(42, localOffset, true);
+    centralParts.push(central, name);
+    localOffset += local.length + name.length + bytes.length;
+  }
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  endView.setUint32(0, 0x06054b50, true); endView.setUint16(4, 0, true); endView.setUint16(6, 0, true);
+  endView.setUint16(8, entries.length, true); endView.setUint16(10, entries.length, true);
+  endView.setUint32(12, centralSize, true); endView.setUint32(16, localOffset, true); endView.setUint16(20, 0, true);
+  return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
+}
+
+async function downloadAllApplicantDocuments(row, button) {
+  const files = (Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).filter(file => file?.path);
+  if (!files.length) return;
+  const originalText = button.textContent;
+  button.disabled = true;
+  const entries = [];
+  const names = new Set();
+  let totalBytes = 0;
+  try {
+    for (let index = 0; index < files.length; index++) {
+      const file = files[index];
+      button.textContent = `Preparing ${index + 1} of ${files.length}…`;
+      const link = await getDocumentLink(row, file, true);
+      const response = await fetch(link.url, { cache: 'no-store' });
+      if (!response.ok) throw new Error(`Could not download ${file.name || 'one of the applicant documents'}.`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      totalBytes += bytes.byteLength;
+      if (totalBytes > 100 * 1024 * 1024) throw new Error('These documents exceed the 100 MB one-click download limit. Download them individually instead.');
+      let name = `${file.document_type || 'Document'} - ${file.name || `document-${index + 1}`}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
+      const originalName = name;
+      let duplicate = 2;
+      while (names.has(name.toLowerCase())) {
+        const dot = originalName.lastIndexOf('.');
+        name = dot > 0 ? `${originalName.slice(0, dot)} (${duplicate})${originalName.slice(dot)}` : `${originalName} (${duplicate})`;
+        duplicate++;
+      }
+      names.add(name.toLowerCase());
+      entries.push({ name, bytes });
+    }
+    button.textContent = 'Building ZIP…';
+    const archive = makeZipArchive(entries);
+    const objectUrl = window.URL.createObjectURL(archive);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = `Kemlan-${String(row.id || '').slice(0, 8).toUpperCase()}-documents.zip`;
+    document.body.append(anchor); anchor.click(); anchor.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000);
+  } catch (error) {
+    window.alert(error.message || 'Could not package the applicant documents.');
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
 function documentCheckLabel(verdict) {
   return ({ possible_tampering: 'Possible tampering signal', needs_review: 'Needs staff review', no_clear_signals: 'No clear metadata signal', limited: 'Limited metadata' })[verdict] || 'Metadata checked';
 }
@@ -2001,10 +2103,19 @@ function showDetails(row) {
   }
   const documentCheckTargets = new Map();
   if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
+    const toolbar = document.createElement('div');
+    toolbar.className = 'uploaded-documents-toolbar';
     const heading = document.createElement('h3');
     heading.className = 'uploaded-heading';
     heading.textContent = 'Uploaded documents';
-    fields.append(heading);
+    const downloadAll = document.createElement('button');
+    downloadAll.type = 'button';
+    downloadAll.className = 'document-link-button document-download-button document-download-all-button';
+    downloadAll.textContent = `Download all (${row.uploaded_documents.filter(file => file?.path).length})`;
+    downloadAll.disabled = !row.uploaded_documents.some(file => file?.path);
+    downloadAll.addEventListener('click', () => void downloadAllApplicantDocuments(row, downloadAll));
+    toolbar.append(heading, downloadAll);
+    fields.append(toolbar);
     for (const file of row.uploaded_documents) {
       const wrap = document.createElement('div');
       wrap.className = 'uploaded-file';
