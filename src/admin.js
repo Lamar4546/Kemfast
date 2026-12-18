@@ -570,6 +570,32 @@ function renderDesk1AiReviewResult(target,review) {
   if (!review?.report_text && !review?.report_data) return;
   const data = getDesk1AiReviewData(review);
   if (data && typeof data === 'object') {
+    if (data.risk_assessment && typeof data.risk_assessment === 'object') {
+      const risk = data.risk_assessment;
+      const riskSection = document.createElement('section'); riskSection.className = `desk1-ai-risk-panel risk-${risk.level || 'insufficient_data'}`;
+      const riskHeading = document.createElement('div'); riskHeading.className = 'desk1-ai-risk-heading';
+      const riskTitle = document.createElement('div'); const riskEyebrow = document.createElement('span'); riskEyebrow.textContent = 'AI-ASSISTED · STAFF REVIEW REQUIRED';
+      const riskName = document.createElement('h4'); riskName.textContent = 'Preliminary risk indicator'; riskTitle.append(riskEyebrow,riskName);
+      const riskValue = document.createElement('div'); riskValue.className = 'desk1-ai-risk-value';
+      const riskScore = document.createElement('strong'); riskScore.textContent = Number.isInteger(risk.score) ? `${risk.score}/100` : '—';
+      const riskLevel = document.createElement('span'); riskLevel.textContent = ({low:'Lower indicated risk',moderate:'Moderate indicated risk',elevated:'Elevated indicated risk',high:'High indicated risk',insufficient_data:'Insufficient data'})[risk.level] || 'Insufficient data';
+      riskValue.append(riskScore,riskLevel); riskHeading.append(riskTitle,riskValue); riskSection.append(riskHeading);
+      const riskSummary = document.createElement('p'); riskSummary.className = 'desk1-ai-risk-summary'; riskSummary.textContent = risk.summary || 'No score summary was provided.'; riskSection.append(riskSummary);
+      const confidence = document.createElement('p'); confidence.className = 'desk1-ai-risk-confidence'; confidence.textContent = `Confidence: ${risk.confidence || 'low'}`; riskSection.append(confidence);
+      if (Array.isArray(risk.factors) && risk.factors.length) {
+        const factorList = document.createElement('ul'); factorList.className = 'desk1-ai-risk-factors';
+        for (const factor of risk.factors) {
+          const item = document.createElement('li'); const label = document.createElement('strong'); label.textContent = `${factor.factor || 'Factor'} · ${factor.direction || 'unknown'}`;
+          const evidence = document.createElement('span'); evidence.textContent = factor.evidence || 'No supporting detail provided.'; item.append(label,evidence); factorList.append(item);
+        }
+        riskSection.append(factorList);
+      }
+      if (Array.isArray(risk.missing_information) && risk.missing_information.length) {
+        const missing = document.createElement('p'); missing.className = 'desk1-ai-risk-missing'; missing.textContent = `Information not available: ${risk.missing_information.join('; ')}`; riskSection.append(missing);
+      }
+      const riskCaveat = document.createElement('p'); riskCaveat.className = 'desk1-ai-risk-caveat'; riskCaveat.textContent = 'Provisional heuristic only—not a statistical Z-score or a validated credit model. Do not use it alone to make a lending decision; verify the evidence and apply the approved lending criteria.'; riskSection.append(riskCaveat);
+      target.append(riskSection);
+    }
     const docs = Array.isArray(data.document_observations) ? data.document_observations : [];
     const findings = Array.isArray(data.findings) ? data.findings : [];
     const docsSection = document.createElement('section'); docsSection.className = 'desk1-ai-section';
@@ -862,6 +888,14 @@ function formatDesk1VerificationReport(report) {
     const aiData = getDesk1AiReviewData(report.ai_review);
     lines.push('AI-assisted evidence review — staff verification required');
     if (aiData) {
+      const risk = aiData.risk_assessment;
+      if (risk) {
+        lines.push('AI-assisted preliminary risk indicator — not a statistical Z-score or validated credit model');
+        lines.push(`Score: ${Number.isInteger(risk.score) ? `${risk.score}/100` : 'Insufficient data'} · Level: ${risk.level || 'insufficient_data'} · Confidence: ${risk.confidence || 'low'}`);
+        if (risk.summary) lines.push(`Summary: ${risk.summary}`);
+        for (const factor of risk.factors || []) lines.push(`${factor.factor || 'Factor'} (${factor.direction || 'unknown'}): ${factor.evidence || ''}`);
+        if (risk.missing_information?.length) lines.push(`Information not available: ${risk.missing_information.join('; ')}`);
+      }
       lines.push('Document observations');
       for (const item of aiData.document_observations || []) lines.push(`${item.document || 'Document'}: ${item.observation || ''}${item.needs_human_check ? ' · Staff verification required' : ''}`);
       lines.push('Public-source findings');

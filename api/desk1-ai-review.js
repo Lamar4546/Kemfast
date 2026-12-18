@@ -44,7 +44,7 @@ export default async function handler(req, res) {
     if (!['admin','desk1'].includes(staffRole)) return json(res,403,{error:'Only Desk 1 and Admin can prepare this review.'});
 
     const query = new URLSearchParams({
-      select:'id,first_name,middle_name,last_name,date_of_birth,employer_name,job_title,town,parish,net_pay,pay_frequency,loan_amount,uploaded_documents,desk1_verification_report,workflow_stage,current_desk,deleted_at,terms_accepted,ai_processing_consent',
+      select:'id,first_name,middle_name,last_name,date_of_birth,employer_name,job_title,town,parish,employment_status,employment_duration,net_pay,pay_frequency,has_additional_income,has_off_payroll_loans,loan_amount,loan_term,loan_purpose,repayment_route,uploaded_documents,desk1_verification_report,workflow_stage,current_desk,deleted_at,terms_accepted,ai_processing_consent',
       id:`eq.${applicationId}`, limit:'1'
     });
     const [application] = await readJson(await fetch(`${base}/rest/v1/loan_applications?${query}`,{headers:authHeaders}));
@@ -90,8 +90,10 @@ export default async function handler(req, res) {
       'Search only publicly visible sources. Include public court judgments, bankruptcy/insolvency notices, official fraud or sanctions notices, business registrations, and a public social-media post only when the applicant authored it and it directly concerns fraud, false identity/documents, unpaid debts, or a claimed job/business. Do not summarize unrelated personal life. Never report or infer health, pregnancy, religion, politics, ethnicity, sexuality, disability, family, friends, or lifestyle. Do not present allegations as facts.',
       'For each possible identity match, require at least two corroborating details besides the name. A photo or username alone is not enough. If identity is uncertain or source relevance is weak, omit the finding. Include the source URL, date if available, and the exact identity evidence. Keep the result factual and neutral.',
       'Never use date of birth, TRN, phone, home address, bank details, or document contents as web-search queries. Search using only the applicant name, employer, job title, and town/parish context. Do not repeat TRN, account numbers, or other secrets in your output.',
-      'Return valid JSON only, with exactly this shape: {"document_observations":[{"document":"","observation":"","needs_human_check":true}],"findings":[{"source_type":"record or social","summary":"","url":"","date":"","identity_evidence":""}],"limitations":""}. Use empty arrays when nothing can be verified. Never invent URLs, dates, quotes, or search results. Document observations must identify the file and separate visible evidence from inference. Explain that visual/metadata clues cannot prove tampering and staff must inspect originals and verify sources.',
-      `Applicant details: ${JSON.stringify({name:applicantName,date_of_birth:application.date_of_birth,employer:application.employer_name,job_title:application.job_title,town:application.town,parish:application.parish,net_pay:application.net_pay,pay_frequency:application.pay_frequency,loan_amount:application.loan_amount})}`,
+      'Prepare a provisional staff-only risk indicator from application-relevant financial and document evidence. Do not use or infer protected traits, health, family, lifestyle, social-media content, or unverified public allegations in the score. Public-source findings are for staff verification and must not affect the numeric score. Never make or recommend an approval, rejection, fraud, or lending decision.',
+      'Return score as integer 0–100 where higher means more documented concerns requiring review. Use these bands: 0–24 Lower indicated risk, 25–49 Moderate indicated risk, 50–74 Elevated indicated risk, 75–100 High indicated risk. Consider only: repayment capacity from the stated income and requested amount/term (35 points), disclosed off-payroll obligations and income information (20), employment/income stability evidence (20), consistency between application and uploaded documents (15), and document completeness/legibility (10). Do not treat missing or unverified information as proof of risk; reduce confidence and list it under missing_information. Do not infer a repayment-to-income ratio if the payment amount or obligations are unavailable. If the available evidence is too limited for a useful estimate, return score:null and level:"insufficient_data". This is a heuristic triage indicator, not a statistical Z-score or validated credit model; say this clearly in the summary and limitations. Include a confidence level and concise evidence for each factor.',
+      'Return valid JSON only, with exactly this shape: {"risk_assessment":{"score":null,"level":"insufficient_data","confidence":"low","summary":"","factors":[{"factor":"","direction":"raises|reduces|neutral|unknown","evidence":""}],"missing_information":[]},"document_observations":[{"document":"","observation":"","needs_human_check":true}],"findings":[{"source_type":"record or social","summary":"","url":"","date":"","identity_evidence":""}],"limitations":""}. Use empty arrays when nothing can be verified. Never invent URLs, dates, quotes, or search results. Document observations must identify the file and separate visible evidence from inference. Explain that visual/metadata clues cannot prove tampering and staff must inspect originals and verify sources.',
+      `Applicant details: ${JSON.stringify({name:applicantName,employer:application.employer_name,job_title:application.job_title,town:application.town,parish:application.parish,employment_status:application.employment_status,employment_duration:application.employment_duration,net_pay:application.net_pay,pay_frequency:application.pay_frequency,has_additional_income:application.has_additional_income,has_off_payroll_loans:application.has_off_payroll_loans,loan_amount:application.loan_amount,loan_term:application.loan_term,loan_purpose:application.loan_purpose,repayment_route:application.repayment_route})}`,
       `Existing ExifTools metadata-screening results (clues only, never proof): ${JSON.stringify(metadataChecks).slice(0,10000)}`,
       `Uploaded files included for this review: ${files.map(file=>file.name).join('; ') || 'No files were available to analyze.'}`,
       `Files omitted because of type or size limits: ${skipped.join('; ') || 'None.'}`
@@ -104,7 +106,7 @@ export default async function handler(req, res) {
     const model = !configuredModel || configuredModel === 'claude-sonnet-5-5' ? 'claude-sonnet-5' : configuredModel;
     const claudeHeaders = {'x-api-key':anthropicKey,'anthropic-version':'2023-06-01','content-type':'application/json',...(anthropicWorkspaceId ? {'anthropic-workspace-id':anthropicWorkspaceId} : {})};
     const claudeTools = [{type:'web_search_20250305',name:'web_search',max_uses:5}];
-    const claudeSystem = 'You are a cautious document-review assistant. Provide factual, traceable observations only. Do not make or recommend credit decisions. Avoid protected/sensitive personal characteristics and unsupported adverse claims.';
+    const claudeSystem = 'You are a cautious staff decision-support assistant. Provide factual, traceable observations and an explicitly provisional risk indicator only. Never make or recommend a lending decision. Do not infer protected or sensitive personal characteristics, and do not turn unverified allegations into facts.';
     const messages = [{role:'user',content}];
     let claudeResponse;
     let claude;
@@ -163,6 +165,22 @@ export default async function handler(req, res) {
     } catch {
       return json(res,502,{error:'Claude returned a report in an unexpected format. Retry the review.'});
     }
+    const risk = reportData.risk_assessment && typeof reportData.risk_assessment === 'object' ? reportData.risk_assessment : {};
+    const riskScore = Number.isInteger(risk.score) && risk.score >= 0 && risk.score <= 100 ? risk.score : null;
+    const scoreBand = riskScore === null ? 'insufficient_data' : riskScore <= 24 ? 'low' : riskScore <= 49 ? 'moderate' : riskScore <= 74 ? 'elevated' : 'high';
+    reportData.risk_assessment = {
+      score:riskScore,
+      level:scoreBand,
+      confidence:['low','medium','high'].includes(risk.confidence) ? risk.confidence : 'low',
+      summary:String(risk.summary || 'No reliable score summary was provided.').slice(0,1200),
+      factors:(Array.isArray(risk.factors) ? risk.factors : []).slice(0,8).map(item=>({
+        factor:String(item?.factor || 'Factor').slice(0,100),
+        direction:['raises','reduces','neutral','unknown'].includes(item?.direction) ? item.direction : 'unknown',
+        evidence:String(item?.evidence || '').slice(0,800)
+      })),
+      missing_information:(Array.isArray(risk.missing_information) ? risk.missing_information : []).slice(0,12).map(item=>String(item).slice(0,240)),
+      score_type:'provisional_heuristic_not_statistical_z_score'
+    };
     const citationBlocks = responseBlocks.flatMap(block=>Array.isArray(block.citations) ? block.citations : []).map(citation=>({
       title:String(citation.title || citation.url || 'Web source').slice(0,240),
       url:String(citation.url || '').slice(0,1000),
