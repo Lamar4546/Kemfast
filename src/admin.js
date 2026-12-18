@@ -1768,6 +1768,29 @@ async function getDocumentLink(row, file, download = false) {
   return result;
 }
 
+async function downloadDocumentToDevice(row, file, button) {
+  const originalText = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Downloading…';
+  try {
+    const link = await getDocumentLink(row, file, true);
+    const response = await fetch(link.url, { cache: 'no-store', mode: 'cors' });
+    if (!response.ok) throw new Error(`Could not download ${file.name || 'this document'}.`);
+    const blob = await response.blob();
+    const objectUrl = window.URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = objectUrl;
+    anchor.download = String(link.name || file.name || 'applicant-document').replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_');
+    document.body.append(anchor); anchor.click(); anchor.remove();
+    window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000);
+  } catch (error) {
+    window.alert(error.message || 'Could not download the applicant document.');
+  } finally {
+    button.disabled = false;
+    button.textContent = originalText;
+  }
+}
+
 function zipCrc32(bytes) {
   let crc = 0xffffffff;
   for (const byte of bytes) {
@@ -1953,18 +1976,8 @@ function showDocumentPreview(file, result) {
     frame.type = 'application/pdf';
     content.append(frame);
   }
-  document.querySelector('#download-preview-document').onclick = async event => {
-    event.preventDefault();
-    const downloadTab = window.open('about:blank', '_blank');
-    try {
-      const download = await getDocumentLink(selectedApplication, file, true);
-      if (downloadTab) downloadTab.location = download.url;
-      else window.location.assign(download.url);
-    } catch (error) {
-      downloadTab?.close();
-      window.alert(error.message);
-    }
-  };
+  const downloadButton = document.querySelector('#download-preview-document');
+  downloadButton.onclick = () => void downloadDocumentToDevice(selectedApplication, file, downloadButton);
   document.querySelector('#print-preview-document').onclick = () => {
     const image = content.querySelector('img');
     if (image) {
@@ -2153,22 +2166,7 @@ function showDetails(row) {
       download.type = 'button';
       download.className = 'document-link-button document-download-button';
       download.textContent = 'Download';
-      download.addEventListener('click', async () => {
-        const downloadTab = window.open('about:blank', '_blank');
-        download.disabled = true;
-        download.textContent = 'Preparing…';
-        try {
-          const result = await getDocumentLink(row, file, true);
-          if (downloadTab) downloadTab.location = result.url;
-          else window.location.assign(result.url);
-        } catch (error) {
-          downloadTab?.close();
-          window.alert(error.message);
-        } finally {
-          download.disabled = false;
-          download.textContent = 'Download';
-        }
-      });
+      download.addEventListener('click', () => void downloadDocumentToDevice(row, file, download));
       actions.append(preview, download);
       if (['admin', 'desk1', 'desk2'].includes(staffRole)) {
         const check = document.createElement('button');
