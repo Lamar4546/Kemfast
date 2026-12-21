@@ -5,7 +5,7 @@ const BACK = document.querySelector('#back-button');
 const SEND = document.querySelector('#submit-button');
 const ERROR = document.querySelector('#form-error');
 const SUPABASE_URL = import.meta.env?.VITE_SUPABASE_URL;
-const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+const SUPABASE_ANON_KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
 const UPLOAD_INPUTS = [...document.querySelectorAll('.document-upload input[type="file"]')];
 const UPLOAD_LIST = document.querySelector('#upload-list');
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
@@ -156,9 +156,11 @@ async function uploadDocuments(files, applicationId) {
       });
       const signed = await signResponse.json().catch(() => ({}));
       if (!signResponse.ok) throw new Error(signed.error || 'Could not prepare a secure document upload.');
+      const uploadHeaders = { 'Content-Type': file.type, apikey: SUPABASE_ANON_KEY };
+      if (!SUPABASE_ANON_KEY.startsWith('sb_publishable_')) uploadHeaders.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
       const uploadResponse = await fetch(signed.uploadUrl, {
         method: 'PUT',
-        headers: { 'Content-Type': file.type, apikey: SUPABASE_ANON_KEY, Authorization: `Bearer ${SUPABASE_ANON_KEY}` },
+        headers: uploadHeaders,
         body: file
       });
       if (!uploadResponse.ok) throw new Error('Secure storage did not accept this file.');

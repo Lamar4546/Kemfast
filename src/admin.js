@@ -47,6 +47,7 @@ let dashboardRefreshInProgress = false;
 let desk1SlaTimer = null;
 let feedbackTimer = null;
 let applicationRows = [];
+let closedApplicationDeskOwners = new Map();
 let activityRows = [];
 const PAGE_SIZE = 20;
 const REQUIRED_DOCUMENT_TYPES = ['Government ID', 'TRN', 'Recent photograph', 'Proof of address / JP letter', '3 months payslips', '2 months bank statements'];
@@ -1268,6 +1269,31 @@ async function loadApplications() {
     ? 'Your staff session expired. Sign in again to reload applications.'
     : response.status === 403 ? 'Your account does not have permission to view applications.' : 'Could not load applications. Please try again.');
   const applications = await response.json();
+  closedApplicationDeskOwners = new Map();
+  if (staffRole === 'admin') {
+    try {
+      const historyQuery = new URLSearchParams({
+        select: 'application_id,changed_by,changed_by_email,changed_by_role,changed_at',
+        changed_by_role: 'in.(desk1,desk2,desk3)',
+        order: 'changed_at.desc',
+        limit: '5000'
+      });
+      const historyResponse = await fetch(`${URL}/rest/v1/application_status_history?${historyQuery}`, {
+        cache: 'no-store', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` }
+      });
+      if (historyResponse.ok) {
+        const history = await historyResponse.json();
+        // Status changes retain the staff actor even though the workflow RPC
+        // clears assigned_to when a file is closed. Use the latest desk actor
+        // as the owner shown on closed application records.
+        for (const item of history) {
+          if (!closedApplicationDeskOwners.has(item.application_id)) closedApplicationDeskOwners.set(item.application_id, item);
+        }
+      }
+    } catch (error) {
+      console.warn('Could not load historical desk owners:', error);
+    }
+  }
   // Fetch the signed-in employee’s claimed files explicitly as well. This is
   // resilient to older desk routing labels and the matching RLS policy grants
   // each staff member access only to their own assigned rows.
@@ -1355,9 +1381,23 @@ async function loadApplications() {
     const deskQueueItem = isUnassignedDeskQueueItem(row);
     const actions = staffRole === 'admin' && !row.deleted_at ? `<select class="status-select" aria-label="Update status for ${safe(row.first_name)} ${safe(row.last_name)}"><option value="completed" ${status === 'completed' ? 'selected' : ''}>Completed</option><option value="incomplete" ${status === 'incomplete' ? 'selected' : ''}>Incomplete</option><option value="processing" ${status === 'processing' ? 'selected' : ''}>Processing</option><option value="approved" ${status === 'approved' ? 'selected' : ''}>Approved</option><option value="rejected" ${status === 'rejected' ? 'selected' : ''}>Rejected</option><option value="fraud" ${status === 'fraud' ? 'selected' : ''}>Fraud</option><option value="cancelled" ${status === 'cancelled' ? 'selected' : ''}>Cancelled</option><option value="disbursed" ${status === 'disbursed' ? 'selected' : ''}>Disbursed</option></select><button type="button" class="delete-application" aria-label="Move application for ${safe(row.first_name)} ${safe(row.last_name)} to Deleted">Delete</button>` : `<button type="button" class="row-open-application"${deskQueueItem ? ' data-claim="true"' : ''}>${deskQueueItem ? 'Claim application' : 'Open details'}</button>`;
     const process = row.deleted_at ? 'Archived record' : stageLabel(workflowStage);
-    const owner = staffDirectory.find(user => user.user_id === row.assigned_to);
-    const ownerLabel = owner ? (owner.desk_label || 'Admin') : row.assigned_to === currentUserId ? (staffLane || 'You') : 'Unassigned';
-    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td class="application-date-cell"></td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="desk-owner-badge ${owner ? '' : 'is-unassigned'}">${safe(ownerLabel)}</span>${owner ? `<small>${safe(owner.staff_email || '')}</small>` : ''}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
+    const activeOwner = staffDirectory.find(user => user.user_id === row.assigned_to);
+    const lastDeskAction = (!activeOwner && (row.deleted_at || CLOSED_APPLICATION_STATUSES.has(status)))
+      ? closedApplicationDeskOwners.get(row.id) : null;
+    const historicalOwner = lastDeskAction
+      ? staffDirectory.find(user => user.user_id === lastDeskAction.changed_by) || {
+          desk_label: `Desk ${String(lastDeskAction.changed_by_role || '').slice(-1).toUpperCase()}`,
+          staff_email: lastDeskAction.changed_by_email || ''
+        }
+      : null;
+    const owner = activeOwner || historicalOwner;
+    const ownerLabel = activeOwner
+      ? (activeOwner.desk_label || 'Admin')
+      : historicalOwner
+        ? (historicalOwner.desk_label || 'Previous desk owner')
+        : row.assigned_to === currentUserId ? (staffLane || 'You') : 'Unassigned';
+    const ownerContext = historicalOwner && !activeOwner ? 'Last handled by' : '';
+    tr.innerHTML = `<td><strong class="application-reference">${safe(reference)}</strong></td><td><strong>${safe([row.first_name, row.middle_name, row.last_name].filter(Boolean).join(' '))}</strong><small>${safe(row.parish)} · ${safe(row.town)}</small></td><td><strong>${safe(row.phone)}</strong><small>${safe(row.email)}</small></td><td><strong>JMD $${Number(row.loan_amount).toLocaleString('en-JM')}</strong><small>${safe(row.loan_purpose)} · ${safe(row.loan_term)}</small></td><td><span class="source-badge source-${source}">${source === 'qr' ? 'QR code' : source === 'website' ? 'Website' : 'Not recorded'}</span></td><td class="application-date-cell"></td><td><span class="workflow-stage-badge ${workflowStageClass(workflowStage, row.deleted_at)}">${safe(process)}</span></td><td><span class="desk-owner-badge ${owner ? '' : 'is-unassigned'}">${safe(ownerLabel)}</span>${owner ? `<small>${ownerContext ? `${ownerContext} · ` : ''}${safe(owner.staff_email || '')}</small>` : ''}</td><td><span class="status-badge status-${safe(status)}">${safe(statusLabel(status))}</span></td><td class="row-actions">${actions}</td>`;
     renderApplicationDateCell(tr);
     tr.tabIndex = 0;
     tr.setAttribute('aria-label', `View ${row.first_name} ${row.last_name} application details`);
