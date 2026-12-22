@@ -3007,6 +3007,17 @@ function saveStaffSession(session) {
   sessionStorage.setItem('kemlan_admin_token_expiry', String(accessTokenExpiresAt));
 }
 
+async function fetchStaffSignInRequest(url, options, label, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } catch (error) {
+    if (error?.name === 'AbortError') throw new Error(`${label} timed out. Check your connection and try again.`);
+    throw error;
+  } finally { window.clearTimeout(timeout); }
+}
+
 async function ensureFreshStaffToken(force = false) {
   if (!accessToken) throw new Error('Your staff session has expired. Please sign in again.');
   if (!accessTokenExpiresAt) accessTokenExpiresAt = tokenExpiryFromJwt(accessToken);
@@ -3017,10 +3028,10 @@ async function ensureFreshStaffToken(force = false) {
   }
   if (tokenRefreshInFlight) return tokenRefreshInFlight;
   tokenRefreshInFlight = (async () => {
-    const response = await fetch(`${URL}/auth/v1/token?grant_type=refresh_token`, {
+    const response = await fetchStaffSignInRequest(`${URL}/auth/v1/token?grant_type=refresh_token`, {
       method:'POST',headers:{apikey:KEY,'Content-Type':'application/json'},
       body:JSON.stringify({refresh_token:refreshToken})
-    });
+    }, 'Session refresh');
     const session = await response.json().catch(()=>({}));
     if (!response.ok || !session.access_token) {
       sessionStorage.removeItem('kemlan_admin_session');
@@ -3048,27 +3059,36 @@ async function signInWithToken(tokenOrSession) {
   }
   try {
     await ensureFreshStaffToken();
-    const identityResponse = await fetch(`${URL}/auth/v1/user`, { headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
-    if (!identityResponse.ok) throw new Error('Your session has expired. Please sign in again.');
-    const identity = await identityResponse.json();
-    const roleResponse = await fetch(`${URL}/rest/v1/rpc/current_staff_profile`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' });
+    const roleResponse = await fetchStaffSignInRequest(`${URL}/rest/v1/rpc/current_staff_profile`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' }, 'Staff profile check');
     if (!roleResponse.ok) {
       const roleError = await roleResponse.json().catch(()=>({}));
       throw new Error(roleError.message || 'Could not load your staff profile. Apply the latest Supabase staff-access migration, then sign in again.');
     }
     const profileRows = await roleResponse.json();
     const profile = Array.isArray(profileRows) ? profileRows[0] : profileRows;
-    if (!profile?.user_id || profile.user_id !== identity.id) throw new Error('This account has no Kemlan staff role. Ask an administrator to assign your role in Supabase.');
-    staffRole = profile.role; staffLane = profile.desk_label || null; currentUserId = identity.id;
+    if (!profile?.user_id) throw new Error('This account has no Kemlan staff role. Ask an administrator to assign your role in Supabase.');
+    staffRole = profile.role; staffLane = profile.desk_label || null; currentUserId = profile.user_id;
     if (!staffRole) throw new Error('This account is not assigned to an admin or desk role. Ask the administrator to send a new invitation.');
     if (isAdminWorkspace && staffRole !== 'admin') { window.location.replace('/staff'); return; }
     if (!isAdminWorkspace && staffRole === 'admin') { window.location.replace('/admin.html'); return; }
-    const rosterResponse = await fetch(`${URL}/rest/v1/rpc/list_staff_directory`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' });
-    if (!rosterResponse.ok) throw new Error('Could not load staff access. Apply the latest Supabase staff-access migration, then sign in again.');
-    staffDirectory = await rosterResponse.json();
-    await loadApplications(); setSignedIn(true);
+    staffDirectory = [];
+    applicationRows = [];
+    document.querySelector('#applications-body').replaceChildren();
+    const emptyState = document.querySelector('#empty-state');
+    setSignedIn(true);
     setAdminPage(!isAdminWorkspace && staffRole !== 'admin' && location.pathname === '/staff/claimed' ? 'desk' : 'dashboard', { desk: staffRole });
-    void refreshTransferNotifications();
+    emptyState.textContent = 'Loading applications…';
+    emptyState.hidden = false;
+    void (async () => {
+      if (staffRole === 'admin') {
+        try {
+          const rosterResponse = await fetchStaffSignInRequest(`${URL}/rest/v1/rpc/list_staff_directory`, { method:'POST', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json' }, body:'{}' }, 'Staff directory load');
+          if (!rosterResponse.ok) throw new Error('Could not load staff access. Apply the latest Supabase staff-access migration.');
+          staffDirectory = await rosterResponse.json();
+        } catch (error) { showError(error.message || 'Could not load staff access.'); }
+      }
+      await refreshDashboardData();
+    })();
   }
   catch (error) {
     sessionStorage.removeItem('kemlan_admin_session'); sessionStorage.removeItem('kemlan_admin_refresh_token'); sessionStorage.removeItem('kemlan_admin_token_expiry');
@@ -3083,8 +3103,8 @@ loginForm.addEventListener('submit', async event => {
   const button = loginForm.querySelector('button'); button.disabled = true; button.textContent = 'Signing in…';
   const form = new FormData(loginForm);
   try {
-    const response = await fetch(`${URL}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) });
-    const session = await response.json();
+    const response = await fetchStaffSignInRequest(`${URL}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) }, 'Sign-in request');
+    const session = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(session.msg || session.message || 'Sign in failed. Check your email and password.');
     await signInWithToken(session);
   } catch (error) { showError(error.message); }
