@@ -499,11 +499,14 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .transfer-notifications-panel h2{margin:2px 4px 10px;color:#17384c;font-size:17px}
 #transfer-notifications-list{display:grid;gap:7px}
 .transfer-notifications-empty{margin:8px 4px;color:#607988;font-size:14px}
+.transfer-notification-card{display:grid;gap:6px;padding:7px;border:1px solid #e2eaee;border-radius:12px;background:#fff}
 .transfer-notification-item{display:grid;width:100%;gap:4px;padding:11px 12px;border:1px solid #e2eaee;border-radius:11px;background:#fff;text-align:left;color:#17384c;cursor:pointer}
 .transfer-notification-item:hover{background:#f2f8fa}
 .transfer-notification-item.is-unread{border-color:#b8e7e2;background:#effafa}
 .transfer-notification-item strong{font-size:14px}
 .transfer-notification-item span,.transfer-notification-item small{color:#607988;font-size:12px;line-height:1.45}
+.notification-mark-read{display:flex;align-items:center;gap:8px;padding:4px 7px;color:#365b6d;font-size:12px;font-weight:700;cursor:pointer}
+.notification-mark-read input{width:16px;height:16px;margin:0;accent-color:#08708b;cursor:pointer}
 .desk-transfer-toast{position:fixed;z-index:120;top:42%;right:0;width:min(360px,calc(100vw - 20px));padding:17px 20px;border:1px solid #b8e7e2;border-right:0;border-radius:15px 0 0 15px;background:#fff;color:#17384c;font-weight:700;line-height:1.5;box-shadow:0 14px 40px #122b3b35;opacity:0;transform:translateX(20px);pointer-events:none;transition:opacity .22s,transform .22s}
 .desk-transfer-toast.is-visible{opacity:1;transform:translateX(0)}
 .workflow-card-desk1{border-top:4px solid #0b8f96}.workflow-card-desk1 #workflow-help{line-height:1.55}

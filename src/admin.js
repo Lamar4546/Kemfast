@@ -983,8 +983,14 @@ function setSignedIn(signedIn) {
     const page = button.dataset.page;
     const desk1IncompletePage = staffRole === 'desk1' && page === 'applications' && button.dataset.status === 'incomplete';
     const sharedStatusPage = page === 'applications' && (CLOSED_APPLICATION_STATUSES.has(button.dataset.status) || button.dataset.status === 'deleted');
-    button.hidden = !signedIn || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole) && !desk1IncompletePage && !sharedStatusPage);
+    const hiddenForDesk1 = staffRole === 'desk1' && button.hasAttribute('data-hide-desk1');
+    button.hidden = !signedIn || hiddenForDesk1 || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole) && !desk1IncompletePage && !sharedStatusPage);
   });
+  const desk1OnlyPanels = ['#status-overview-card','#quick-actions-card'];
+  for (const selector of desk1OnlyPanels) {
+    const panel = document.querySelector(selector);
+    if (panel) panel.hidden = signedIn && staffRole === 'desk1';
+  }
   document.querySelectorAll('.sidebar-nav .nav-caption').forEach(caption => {
     const captionText = caption.textContent.trim();
     caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','APPLICATIONS','DESKS'].includes(captionText);
@@ -1151,17 +1157,19 @@ async function refreshTransferNotifications() {
       items.forEach(item => seenTransferNotificationIds.add(item.id));
     }
     transferNotifications = items;
-    const unread = items.filter(item => !item.read_at).length;
+    const unreadItems = items.filter(item => !item.read_at);
+    const unread = unreadItems.length;
     const badge = document.querySelector('#transfer-notifications-count');
     badge.textContent = unread > 9 ? '9+' : String(unread);
     badge.hidden = unread === 0;
     const list = document.querySelector('#transfer-notifications-list');
     list.replaceChildren();
-    if (!items.length) {
-      const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = 'No application transfers yet.'; list.append(empty); return;
+    if (!unreadItems.length) {
+      const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = items.length ? 'No unread notifications.' : 'No application transfers yet.'; list.append(empty); return;
     }
-    for (const item of items) {
-      const button = document.createElement('button'); button.type = 'button'; button.className = `transfer-notification-item${item.read_at ? '' : ' is-unread'}`;
+    for (const item of unreadItems) {
+      const card = document.createElement('article'); card.className = 'transfer-notification-card';
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'transfer-notification-item is-unread';
       const title = document.createElement('strong');
       const applicant = applicationRows.find(row => row.id === item.application_id);
       title.textContent = applicant ? `${applicant.first_name} ${applicant.last_name}` : 'Application transferred';
@@ -1169,10 +1177,6 @@ async function refreshTransferNotifications() {
       const time = document.createElement('small'); time.textContent = dateTimeLabel(item.created_at);
       button.append(title,message,time);
       button.addEventListener('click', async () => {
-        if (!item.read_at) {
-          await fetch(`${URL}/rest/v1/application_notifications?id=eq.${encodeURIComponent(item.id)}`, { method:'PATCH', headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json', Prefer:'return=minimal' }, body:JSON.stringify({ read_at:new Date().toISOString() }) });
-          item.read_at = new Date().toISOString();
-        }
         document.querySelector('#transfer-notifications-panel').hidden = true;
         document.querySelector('#transfer-notifications-toggle').setAttribute('aria-expanded','false');
         await loadApplications();
@@ -1181,9 +1185,39 @@ async function refreshTransferNotifications() {
           if (staffRole !== 'admin' && row.assigned_to === currentUserId) setAdminPage('desk',{desk:staffRole});
           showDetails(row);
         }
-        void refreshTransferNotifications();
       });
-      list.append(button);
+      const readLabel = document.createElement('label'); readLabel.className = 'notification-mark-read';
+      const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.setAttribute('aria-label','Mark notification as read');
+      const readText = document.createElement('span'); readText.textContent = 'Mark as read';
+      checkbox.addEventListener('change', async () => {
+        if (!checkbox.checked) return;
+        checkbox.disabled = true;
+        const readAt = new Date().toISOString();
+        try {
+          const readResponse = await fetch(`${URL}/rest/v1/application_notifications?id=eq.${encodeURIComponent(item.id)}`, {
+            method:'PATCH',
+            headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, 'Content-Type':'application/json', Prefer:'return=minimal' },
+            body:JSON.stringify({ read_at:readAt })
+          });
+          if (!readResponse.ok) throw new Error('Could not mark this notification as read. Please try again.');
+          item.read_at = readAt;
+          const nextUnread = transferNotifications.filter(notification => !notification.read_at).length;
+          const count = document.querySelector('#transfer-notifications-count');
+          count.textContent = nextUnread > 9 ? '9+' : String(nextUnread);
+          count.hidden = nextUnread === 0;
+          card.remove();
+          if (!document.querySelector('#transfer-notifications-list .transfer-notification-card')) {
+            const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = 'No unread notifications.'; list.replaceChildren(empty);
+          }
+        } catch (error) {
+          checkbox.checked = false;
+          checkbox.disabled = false;
+          showError(error.message || 'Could not mark this notification as read.');
+        }
+      });
+      readLabel.append(checkbox,readText);
+      card.append(button,readLabel);
+      list.append(card);
     }
   } catch (error) {
     const list = document.querySelector('#transfer-notifications-list');
@@ -1204,11 +1238,11 @@ async function refreshNavbarNotifications() {
 
 async function refreshDashboardData() {
   if (!accessToken || document.visibilityState !== 'visible') return;
-  void refreshTransferNotifications();
-  if (detailsModal.open) { await refreshNavbarNotifications(); return; }
   if (dashboardRefreshInProgress) return;
   dashboardRefreshInProgress = true;
-  try { await loadApplications(); }
+  try {
+    await Promise.all([loadApplications(), refreshTransferNotifications()]);
+  }
   catch (error) { console.warn('Dashboard background refresh failed:', error); showError(error.message || 'Dashboard updates could not be loaded.'); }
   finally { dashboardRefreshInProgress = false; }
 }
@@ -3028,8 +3062,16 @@ documentPreviewModal.addEventListener('click', event => { if (event.target === d
 documentPreviewModal.addEventListener('close', () => {
   document.querySelector('#document-preview-content').replaceChildren();
 });
-document.querySelector('#refresh').addEventListener('click', async () => { try { await loadApplications(); } catch (error) { showError(error.message); } });
-document.querySelector('#refresh-desk-activity').addEventListener('click', async () => { try { await loadApplications(); } catch (error) { showError(error.message); } });
+async function refreshFromButton(button) {
+  if (dashboardRefreshInProgress) return;
+  const originalLabel = button.innerHTML;
+  button.disabled = true;
+  button.textContent = 'Refreshing…';
+  try { await refreshDashboardData(); }
+  finally { button.innerHTML = originalLabel; button.disabled = false; }
+}
+document.querySelector('#refresh').addEventListener('click', event => { void refreshFromButton(event.currentTarget); });
+document.querySelector('#refresh-desk-activity').addEventListener('click', event => { void refreshFromButton(event.currentTarget); });
 document.querySelector('#application-search').addEventListener('input', filterApplications);
 document.querySelector('#status-filter').addEventListener('change', filterApplications);
 document.querySelector('#source-filter').addEventListener('change', filterApplications);
