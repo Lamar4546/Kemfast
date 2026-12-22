@@ -982,9 +982,11 @@ function setSignedIn(signedIn) {
   document.querySelectorAll('.sidebar-nav [data-page]').forEach(button => {
     const page = button.dataset.page;
     const desk1IncompletePage = staffRole === 'desk1' && page === 'applications' && button.dataset.status === 'incomplete';
+    const desk1OnlyPage = staffRole === 'desk1' && button.hasAttribute('data-desk1-only');
     const sharedStatusPage = page === 'applications' && (CLOSED_APPLICATION_STATUSES.has(button.dataset.status) || button.dataset.status === 'deleted');
     const hiddenForDesk1 = staffRole === 'desk1' && button.hasAttribute('data-hide-desk1');
-    button.hidden = !signedIn || hiddenForDesk1 || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole) && !desk1IncompletePage && !sharedStatusPage);
+    const desk1OnlyForOtherRole = button.hasAttribute('data-desk1-only') && staffRole !== 'desk1';
+    button.hidden = !signedIn || hiddenForDesk1 || desk1OnlyForOtherRole || (!isAdminWorkspace && page !== 'dashboard' && !(page === 'desk' && button.dataset.desk === staffRole) && !desk1IncompletePage && !desk1OnlyPage && !sharedStatusPage);
   });
   const desk1OnlyPanels = ['#status-overview-card','#quick-actions-card'];
   for (const selector of desk1OnlyPanels) {
@@ -1614,10 +1616,12 @@ function setAdminPage(page, options = {}) {
 
 function applicationViewTitle(options) {
   if (options.source === 'qr') return options.status && options.status !== 'all' ? `${statusLabel(options.status)} · QR applications` : 'QR applications';
+  if (options.stage === 'desk2_review') return 'Transferred to Desk 2';
   if (options.stage === 'admin_review') return 'Desk 2 reports for Admin';
   return ({ completed: 'Completed applications', incomplete: 'Incomplete applications', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications', disbursed: 'Disbursed applications', deleted: 'Deleted applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
+  if (options.stage === 'desk2_review') return 'Applications Desk 1 has handed off to Desk 2 for review.';
   if (options.source === 'qr') return options.status && options.status !== 'all'
     ? `QR code applications with ${statusLabel(options.status).toLowerCase()} status.`
     : 'Active applications from the QR code landing page. Completed files are organized on their status pages.';
