@@ -58,15 +58,15 @@ export function summarizeApplications(rows) {
 }
 
 const NORMAL_TRANSITIONS = Object.freeze({
-  completed: new Set(['processing', 'rejected', 'cancelled']),
-  incomplete: new Set(['completed', 'rejected', 'cancelled']),
+  completed: new Set(['processing', 'rejected', 'fraud', 'cancelled']),
+  incomplete: new Set(['completed', 'rejected', 'fraud', 'cancelled']),
   processing: new Set(['approved', 'rejected', 'fraud', 'cancelled']),
   approved: new Set(['disbursed', 'cancelled', 'rejected'])
 });
 
 export function validateStatusTransition(oldStatus, newStatus, { role = null, note = '' } = {}) {
   const from = oldStatus === 'pending_approval' ? 'processing' : oldStatus === 'new' ? 'completed' : oldStatus;
-  const reasonRequired = ['fraud', 'cancelled'].includes(newStatus)
+  const reasonRequired = ['rejected', 'fraud', 'cancelled'].includes(newStatus)
     || (newStatus !== 'processing' && CLOSED_APPLICATION_STATUSES.has(from) && ACTIVE_APPLICATION_STATUSES.has(newStatus));
   if (!APPLICATION_STATUSES.includes(newStatus)) return { ok: false, error: 'Choose a valid application status.' };
   if (from === newStatus) return { ok: true, noChange: true };
@@ -87,6 +87,7 @@ export function validateStatusTransition(oldStatus, newStatus, { role = null, no
   if (newStatus === 'approved' && role !== 'admin') return { ok: false, error: 'Only an administrator can approve an application.' };
   if (newStatus === 'disbursed' && !['admin', 'desk3'].includes(role)) return { ok: false, error: 'Only Desk 3 or an administrator can mark a loan disbursed.' };
   if (newStatus === 'rejected' && !['admin', 'desk1'].includes(role)) return { ok: false, error: 'Only Desk 1 or an administrator can reject an application.' };
-  if (['fraud', 'cancelled'].includes(newStatus) && role !== 'admin') return { ok: false, error: 'Only an administrator can set this status.' };
+  if (newStatus === 'fraud' && !['admin','desk1','desk2','desk3'].includes(role)) return { ok: false, error: 'Authorized staff access is required to flag suspected fraud.' };
+  if (newStatus === 'cancelled' && role !== 'admin') return { ok: false, error: 'Use the staff cancellation action to record who cancelled the application.' };
   return { ok: true };
 }

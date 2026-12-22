@@ -61,9 +61,75 @@ document.querySelector('#status-filter').append(deletedFilterOption);
 const deletedDetailOption = document.createElement('option');
 deletedDetailOption.value = 'deleted'; deletedDetailOption.textContent = 'Deleted · archived'; deletedDetailOption.disabled = true;
 document.querySelector('#detail-status').append(deletedDetailOption);
+const DECISION_REASON_OPTIONS = {
+  rejected: ['Affordability criteria not met','Eligibility criteria not met','Required verification unsuccessful','Security requirements not met','Other'],
+  fraud: ['Suspected altered document','Identity mismatch','Suspected false employment or income information','Inconsistent financial records','Suspected impersonation','Other'],
+  cancelled_applicant: ['No longer requires loan','Withdrew application','Unwilling to proceed','Obtained alternative financing','Other'],
+  cancelled_kemlan: ['Duplicate application','Applicant unresponsive','Requested documents not received','Administrative cancellation','Other']
+};
+
+function chooseDecisionReason(status, fixedCancelKind = null) {
+  return new Promise(resolve => {
+    let dialog = document.querySelector('#decision-reason-dialog');
+    if (!dialog) {
+      dialog = document.createElement('dialog'); dialog.id = 'decision-reason-dialog'; dialog.className = 'decision-reason-dialog';
+      dialog.innerHTML = '<form method="dialog"><h2 class="decision-reason-title"></h2><p class="decision-reason-help">Choose a reason to record with this decision.</p><div class="decision-cancellation-options" hidden><button type="button" class="button button-outline" data-cancel-kind="kemlan">Cancelled by Kemlan</button><button type="button" class="button button-outline" data-cancel-kind="applicant">Cancelled by applicant</button></div><label class="decision-reason-label">Reason<select class="decision-reason-select" required><option value="">Choose a reason</option></select></label><div class="decision-reason-actions"><button type="button" class="button button-outline" data-reason-cancel>Go back</button><button type="submit" class="button button-primary" data-reason-confirm disabled>Confirm decision</button></div></form>';
+      document.body.append(dialog);
+    }
+    const form = dialog.querySelector('form');
+    const title = dialog.querySelector('.decision-reason-title');
+    const selector = dialog.querySelector('.decision-reason-select');
+    const kindOptions = dialog.querySelector('.decision-cancellation-options');
+    const reasonLabel = dialog.querySelector('.decision-reason-label');
+    const confirm = dialog.querySelector('[data-reason-confirm]');
+    const back = dialog.querySelector('[data-reason-cancel]');
+    let selectedKind = status === 'cancelled' ? (fixedCancelKind ? `cancelled_${fixedCancelKind}` : '') : status;
+    title.textContent = status === 'cancelled' ? 'Cancel application' : status === 'fraud' ? 'Mark suspected fraud' : 'Reject application';
+    kindOptions.hidden = status !== 'cancelled' || Boolean(fixedCancelKind);
+    reasonLabel.hidden = status === 'cancelled' && !fixedCancelKind;
+    selector.replaceChildren(new Option('Choose a reason',''));
+    confirm.disabled = true;
+    const setKind = kind => {
+      selectedKind = status === 'cancelled' ? `cancelled_${kind}` : status;
+      selector.replaceChildren(new Option('Choose a reason',''));
+      for (const option of DECISION_REASON_OPTIONS[selectedKind] || []) selector.add(new Option(option,option));
+      kindOptions.hidden = true;
+      reasonLabel.hidden = false;
+      confirm.disabled = true;
+    };
+    if (fixedCancelKind || status !== 'cancelled') {
+      selector.replaceChildren(new Option('Choose a reason',''));
+      for (const option of DECISION_REASON_OPTIONS[selectedKind] || []) selector.add(new Option(option,option));
+    }
+    for (const button of kindOptions.querySelectorAll('[data-cancel-kind]')) button.onclick = () => setKind(button.dataset.cancelKind);
+    selector.onchange = () => { confirm.disabled = !selector.value; };
+    let finished = false;
+    const finish = value => {
+      if (finished) return;
+      finished = true;
+      dialog.removeEventListener('close', onClose);
+      resolve(value);
+    };
+    const onClose = () => finish(null);
+    dialog.addEventListener('close', onClose, { once:true });
+    back.onclick = () => { dialog.close(); finish(null); };
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (!selector.value || !selectedKind) return;
+      const value = selector.value;
+      let note = value;
+      let emailEventType = null;
+      if (selectedKind === 'cancelled_kemlan') note = `Cancelled by Kemlan. Reason: ${value}`;
+      if (selectedKind === 'cancelled_applicant') { note = `Cancelled at applicant request. Reason: ${value}`; emailEventType = 'applicant_cancelled'; }
+      dialog.close(); finish({ note, emailEventType });
+    };
+    dialog.showModal();
+  });
+}
 // Keep staff decisions outside the stage-specific transfer form. Reuse the
 // existing staff card when present; admin.html gets the same card dynamically.
 {
+  document.querySelectorAll('#cancel-by-kemlan,#cancel-by-applicant').forEach(button => button.remove());
   const workflowCard = document.querySelector('#workflow-card');
   const rejectButton = document.querySelector('#reject-application');
   let decisionCard = document.querySelector('#staff-decision-card');
@@ -84,8 +150,13 @@ document.querySelector('#detail-status').append(deletedDetailOption);
     return button;
   };
   ensureDecisionButton('reject-application','Reject application');
-  ensureDecisionButton('cancel-by-kemlan','Cancelled by Kemlan');
-  ensureDecisionButton('cancel-by-applicant','Cancelled by applicant');
+  ensureDecisionButton('fraud-application','Suspected fraud');
+  ensureDecisionButton('cancel-application','Cancel application');
+  if (!decisionCard.querySelector('.decision-cancellation-menu')) {
+    const cancellationChoices = document.createElement('div'); cancellationChoices.className = 'decision-cancellation-menu'; cancellationChoices.hidden = true;
+    cancellationChoices.innerHTML = '<button type="button" class="button button-outline" data-cancel-kind="kemlan">Cancelled by Kemlan</button><button type="button" class="button button-outline" data-cancel-kind="applicant">Cancelled by applicant</button>';
+    decisionCard.append(cancellationChoices);
+  }
   let decisionError = document.querySelector('#staff-decision-error');
   if (!decisionError) {
     decisionError = document.createElement('p'); decisionError.id = 'staff-decision-error';
@@ -427,6 +498,26 @@ function renderDesk2Assessment(row) {
   const printButton = document.createElement('button'); printButton.type = 'button'; printButton.className = 'button button-outline assessment-print-button'; printButton.textContent = 'Print assessment';
   printButton.addEventListener('click', () => printDesk2Assessment(selectedApplication || row,collectDesk2Assessment()));
   heading.append(eyebrow,title,hint,saveStatus,printButton); root.append(heading);
+  const aiHandoff = document.createElement('section'); aiHandoff.className = 'desk2-ai-handoff-report';
+  aiHandoff.innerHTML = '<div class="desk1-ai-handoff-heading"><h3>Desk 1 AI review</h3><p>Transferred with the application. Verify each observation and source before using it in your assessment.</p></div><div class="desk1-ai-review-result" aria-live="polite"></div>';
+  const aiResults = aiHandoff.querySelector('.desk1-ai-review-result');
+  const savedAiReview = row.desk1_verification_report?.ai_review;
+  if (savedAiReview) renderDesk1AiReviewResult(aiResults,savedAiReview);
+  else {
+    const pending = document.createElement('p'); pending.className = 'desk1-ai-empty'; pending.textContent = 'No Desk 1 AI review is attached to this application.'; aiResults.append(pending);
+    const query = new URLSearchParams({select:'desk1_verification_report',id:`eq.${row.id}`,limit:'1'});
+    void fetch(`${URL}/rest/v1/loan_applications?${query}`,{cache:'no-store',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`}})
+      .then(async response => { if (!response.ok) throw new Error('Could not load the transferred Desk 1 report.'); return response.json(); })
+      .then(([saved]) => {
+        const review = saved?.desk1_verification_report?.ai_review;
+        if (!review) return;
+        row.desk1_verification_report = saved.desk1_verification_report;
+        if (selectedApplication?.id === row.id) selectedApplication.desk1_verification_report = saved.desk1_verification_report;
+        aiResults.replaceChildren(); renderDesk1AiReviewResult(aiResults,review);
+      })
+      .catch(error => { pending.textContent = error.message; });
+  }
+  root.append(aiHandoff);
   const report = row.desk2_assessment || {};
   for (const [sectionIndex,sectionData] of DESK2_FORM_SECTIONS.entries()) {
     const section = document.createElement('details'); section.className = 'assessment-report-section desk2-quick-section';
@@ -1735,9 +1826,13 @@ async function sendApplicantCancellationEmailIfNeeded(applicationId) {
 async function updateApplicationStatus(row, status, control) {
   const previous = applicationStatus(row);
   let notes = '';
+  let cancellationEmail = false;
   let validation = validateStatusTransition(previous, status, { role: staffRole });
   if (!validation.ok && validation.error.startsWith('Add a reason')) {
-    notes = window.prompt(validation.error) || '';
+    const choice = await chooseDecisionReason(status);
+    if (!choice) { control.value = previous; return; }
+    notes = choice.note;
+    cancellationEmail = choice.emailEventType === 'applicant_cancelled';
     validation = validateStatusTransition(previous, status, { role: staffRole, note: notes });
   }
   if (!validation.ok) {
@@ -1758,6 +1853,7 @@ async function updateApplicationStatus(row, status, control) {
     row.status = status;
     await sendRejectionEmailIfNeeded(row.id, status);
     await sendAutomaticStatusEmailIfNeeded(row.id, status);
+    if (cancellationEmail) await sendApplicantCancellationEmailIfNeeded(row.id);
     await loadApplications();
   } catch (error) {
     showError(error.message);
@@ -2763,12 +2859,16 @@ function configureWorkflow(row) {
   document.querySelector('#delete-detail-application').hidden = staffRole !== 'admin' || Boolean(row.deleted_at);
   const staffDecisionCard = document.querySelector('#staff-decision-card');
   const rejectButton = document.querySelector('#reject-application');
-  const cancelButton = document.querySelector('#cancel-by-kemlan');
-  const applicantCancelButton = document.querySelector('#cancel-by-applicant');
+  const fraudButton = document.querySelector('#fraud-application');
+  const cancelButton = document.querySelector('#cancel-application');
+  const cancellationMenu = document.querySelector('.decision-cancellation-menu');
   staffDecisionCard.hidden = !canStaffReject;
   rejectButton.hidden = !canStaffReject;
-  cancelButton.hidden = !canDeskCancelKemlan;
-  applicantCancelButton.hidden = !canCancelByApplicant;
+  fraudButton.hidden = !canStaffReject;
+  cancelButton.hidden = !canCancelByApplicant;
+  cancellationMenu.hidden = true;
+  const cancelKemlanOption = cancellationMenu.querySelector('[data-cancel-kind="kemlan"]');
+  if (cancelKemlanOption) cancelKemlanOption.hidden = !canDeskCancelKemlan;
   rejectButton.disabled = false;
   rejectButton.textContent = 'Reject application';
   const config = {
@@ -2886,7 +2986,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
   if (!selectedApplication) return;
   const button = event.currentTarget;
   const error = document.querySelector('#workflow-error'); error.hidden = true;
-  const notes = document.querySelector('#workflow-notes').value.trim();
+  let notes = document.querySelector('#workflow-notes').value.trim();
   const selected = document.querySelector('#workflow-choice').value;
   const stage = selectedApplication.workflow_stage || 'desk1_intake';
   const assigneeSelect = document.querySelector('#workflow-assignee');
@@ -2905,6 +3005,12 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
     rpcBody = { p_application_id:selectedApplication.id,p_notes:null,p_recommendation:storedRecommendation,p_assigned_to:assignedTo };
   } else if (stage === 'admin_review' && staffRole === 'admin') {
     if (!selected) { error.textContent = 'Choose an admin decision, or use “Send to a desk” to route the application without changing its status.'; error.hidden = false; return; }
+    const reasonStatus = ({ reject:'rejected', fraud:'fraud', cancel:'cancelled' })[selected];
+    if (reasonStatus) {
+      const choice = await chooseDecisionReason(reasonStatus);
+      if (!choice) return;
+      notes = choice.note;
+    }
     rpc = 'admin_decide_application';
     rpcBody = { p_application_id:selectedApplication.id,p_decision:selected,p_notes:notes || null,p_assigned_to:assignedTo };
   } else if (stage === 'desk3_agreement' && ['desk3','admin'].includes(staffRole)) {
@@ -2927,6 +3033,7 @@ document.querySelector('#advance-workflow').addEventListener('click', async even
     if (!response.ok) throw new Error([result.message,result.details,result.hint].filter(Boolean).join(' · ') || 'Could not update this application. Check the latest desk workflow migration in Supabase.');
     if (rpc === 'admin_decide_application' && selected === 'reject') await sendRejectionEmailIfNeeded(selectedApplication.id, 'rejected');
     if (rpc === 'admin_decide_application' && selected === 'fraud') await sendAutomaticStatusEmailIfNeeded(selectedApplication.id,'fraud');
+    if (rpc === 'admin_decide_application' && selected === 'cancel' && notes.startsWith('Cancelled at applicant request.')) await sendApplicantCancellationEmailIfNeeded(selectedApplication.id);
     clearWorkflowDraft(selectedApplication,stage);
     await loadApplications();
     detailsModal.close();
@@ -2950,27 +3057,44 @@ async function saveStaffDecision(status, note, button, emailEventType = null) {
     selectedApplication.status = status;
     detailsModal.close();
     if (status === 'rejected') await sendRejectionEmailIfNeeded(applicationId, status);
+    if (status === 'fraud') await sendAutomaticStatusEmailIfNeeded(applicationId,status);
     if (emailEventType === 'applicant_cancelled') await sendApplicantCancellationEmailIfNeeded(applicationId);
     await loadApplications();
   } catch (cause) { error.textContent = cause.message; error.hidden = false; }
   finally { button.disabled = false; }
 }
 
-document.querySelector('#reject-application').addEventListener('click', event => {
-  void saveStaffDecision('rejected', '', event.currentTarget);
+document.querySelector('#reject-application').addEventListener('click', async event => {
+  const choice = await chooseDecisionReason('rejected');
+  if (choice) await saveStaffDecision('rejected',choice.note,event.currentTarget,choice.emailEventType);
 });
-document.querySelector('#cancel-by-kemlan').addEventListener('click', event => {
-  void saveStaffDecision('cancelled', 'Cancelled by Kemlan.', event.currentTarget);
+document.querySelector('#fraud-application').addEventListener('click', async event => {
+  const choice = await chooseDecisionReason('fraud');
+  if (choice) await saveStaffDecision('fraud',choice.note,event.currentTarget,choice.emailEventType);
 });
-document.querySelector('#cancel-by-applicant').addEventListener('click', event => {
-  void saveStaffDecision('cancelled', 'Cancelled at applicant request.', event.currentTarget, 'applicant_cancelled');
+document.querySelector('#cancel-application').addEventListener('click', () => {
+  const menu = document.querySelector('.decision-cancellation-menu');
+  menu.hidden = !menu.hidden;
 });
+document.querySelectorAll('.decision-cancellation-menu [data-cancel-kind]').forEach(option => option.addEventListener('click', async event => {
+  const kind = event.currentTarget.dataset.cancelKind;
+  document.querySelector('.decision-cancellation-menu').hidden = true;
+  const choice = await chooseDecisionReason('cancelled',kind);
+  if (choice) await saveStaffDecision('cancelled',choice.note,event.currentTarget,choice.emailEventType);
+}));
 
 document.querySelector('#save-detail-status').addEventListener('click', async event => {
   if (!selectedApplication) return;
   const button = event.currentTarget;
   const value = document.querySelector('#detail-status').value;
-  const notes = document.querySelector('#detail-status-note').value.trim();
+  let notes = document.querySelector('#detail-status-note').value.trim();
+  let cancellationEmail = false;
+  if (['rejected','fraud','cancelled'].includes(value)) {
+    const choice = await chooseDecisionReason(value);
+    if (!choice) return;
+    notes = choice.note;
+    cancellationEmail = choice.emailEventType === 'applicant_cancelled';
+  }
   const validation = validateStatusTransition(applicationStatus(selectedApplication), value, { role: staffRole, note: notes });
   if (!validation.ok) { showError(validation.error); return; }
   if (validation.noChange) { detailsModal.close(); return; }
@@ -2984,6 +3108,7 @@ document.querySelector('#save-detail-status').addEventListener('click', async ev
     selectedApplication.status = value;
     await sendRejectionEmailIfNeeded(selectedApplication.id, value);
     await sendAutomaticStatusEmailIfNeeded(selectedApplication.id, value);
+    if (cancellationEmail) await sendApplicantCancellationEmailIfNeeded(selectedApplication.id);
     clearWorkflowDraft(selectedApplication,applicationWorkflowStage(selectedApplication));
     await loadApplications();
     showDetails(selectedApplication);

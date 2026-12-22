@@ -637,5 +637,20 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 #dashboard button:focus-visible,#details-modal button:focus-visible{outline:3px solid #15a9a044;outline-offset:2px}
 #dashboard button:disabled,#details-modal button:disabled{cursor:not-allowed;opacity:.62}
 .row-open-application{font-family:inherit}
+.decision-reason-dialog{width:min(520px,calc(100vw - 32px));max-width:none;padding:26px;border:1px solid #d8e4e8;border-radius:18px;color:#17384c;box-shadow:0 24px 80px #102b3d45}
+.decision-reason-dialog::backdrop{background:#10233388;backdrop-filter:blur(3px)}
+.decision-reason-dialog h2{margin:0 0 8px;font-size:22px}
+.decision-reason-help{margin:0 0 18px;color:#607986}
+.decision-reason-dialog label{display:grid;gap:8px;font-weight:700}
+.decision-reason-dialog select{width:100%;min-height:48px;padding:10px 13px;border:1px solid #cddde3;border-radius:10px;background:#fff;color:#17384c;font:inherit}
+.decision-reason-actions,.decision-cancellation-options,.decision-cancellation-menu{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.decision-reason-actions{justify-content:flex-end}
+.decision-reason-dialog button:disabled{opacity:.55;cursor:not-allowed}
+.decision-cancellation-menu{margin:4px 0 12px}
+.decision-cancellation-menu button{flex:1 1 100%;justify-content:center}
+.desk2-ai-handoff-report{margin:0 0 18px;padding:18px;border:1px solid #b8dfdf;border-top:4px solid #079b9f;border-radius:13px;background:linear-gradient(145deg,#f3fbfa,#fff)}
+.desk2-ai-handoff-report>.desk1-ai-handoff-heading h3{margin:0 0 5px;color:#124259}
+.desk2-ai-handoff-report>.desk1-ai-handoff-heading p{margin:0 0 14px;color:#55717e}
+@media(max-width:600px){.decision-reason-dialog{padding:20px}.decision-reason-actions>*{flex:1}}
 
 @media(min-width:701px){#dashboard.admin-workspace .stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
