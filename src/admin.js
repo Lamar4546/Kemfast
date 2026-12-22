@@ -2023,6 +2023,15 @@ async function loadDocumentChecksForArchive(row) {
   } catch { return { available: false, checks: [] }; }
 }
 
+async function loadStatusHistoryForArchive(row) {
+  const query = new URLSearchParams({ select: 'old_status,new_status,changed_by_email,changed_by_role,changed_at,note', application_id: `eq.${row.id}`, order: 'changed_at.desc', limit: '500' });
+  try {
+    const response = await fetch(`${URL}/rest/v1/application_status_history?${query}`, { cache: 'no-store', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
+    if (!response.ok) return { available: false, entries: [] };
+    return { available: true, entries: await response.json() };
+  } catch { return { available: false, entries: [] }; }
+}
+
 async function downloadAllApplicantDocuments(row, button) {
   const files = (Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).filter(file => file?.path);
   const originalText = button.textContent;
@@ -2054,13 +2063,19 @@ async function downloadAllApplicantDocuments(row, button) {
       `Applicant: ${applicant || 'Name not recorded'}`,
       `Application reference: ${reference}`,
       `Uploaded document files: ${files.length}`,
-      'The Reports folder contains the application summary and any saved Desk 1, AI, Desk 2, and metadata-check reports available to this staff account.'
+      'This ZIP is the applicant\'s complete available folder: uploaded files, the full application record, status history, and saved Desk 1, AI, Desk 2, and metadata-check reports.'
     ].join('\r\n')));
     const summarySections = DETAIL_GROUPS.map(([title, keys]) => ({
       title,
       data: Object.fromEntries(keys.filter(key => key !== 'desk1_verification_report' && key !== 'desk2_assessment' && row[key] !== null && row[key] !== undefined && row[key] !== '').map(key => [FIELD_LABELS[key] || key, fieldValue(row, key)]))
     })).filter(section => Object.keys(section.data).length);
     pushArchiveEntry(entries, names, `${folder}/Reports/Application summary.html`, encoder.encode(archiveReportHtml('Application summary', row, summarySections)));
+
+    const reportKeys = new Set(['uploaded_documents', 'desk1_verification_report', 'desk2_assessment']);
+    const completeRecord = Object.fromEntries(Object.entries(row)
+      .filter(([key, value]) => !reportKeys.has(key) && value !== null && value !== undefined && value !== '')
+      .map(([key, value]) => [FIELD_LABELS[key] || key.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase()), FIELD_LABELS[key] ? fieldValue(row, key) : value]));
+    pushArchiveEntry(entries, names, `${folder}/Reports/Complete application record.html`, encoder.encode(archiveReportHtml('Complete application record', row, [{ title: 'All saved application fields', data: completeRecord }])));
 
     const intakeReport = row.desk1_verification_report && typeof row.desk1_verification_report === 'object' ? { ...row.desk1_verification_report } : null;
     const aiReview = intakeReport?.ai_review;
@@ -2083,6 +2098,18 @@ async function downloadAllApplicantDocuments(row, button) {
     pushArchiveEntry(entries, names, `${folder}/Reports/Document metadata checks.html`, encoder.encode(archiveReportHtml('Document metadata checks', row, [
       { title: checksReport.available ? 'Saved screening results' : 'Screening history unavailable', data: checksReport.available ? (checksReport.checks.length ? checksReport.checks.map(check => ({ document: check.document_name, checked: check.checked_at ? dateTimeLabel(check.checked_at) : 'Not recorded', result: check.result })) : 'No metadata checks are saved for this application.') : 'The saved check history could not be loaded. Existing document files and other reports are included.' }
     ])));
+    const history = await loadStatusHistoryForArchive(row);
+    const historyRows = history.entries.map(item => ({
+      change: `${item.old_status ? statusLabel(item.old_status) : 'Submitted'} → ${statusLabel(item.new_status)}`,
+      changed_by: item.changed_by_email || 'Not recorded',
+      role: item.changed_by_role || 'Not recorded',
+      date: item.changed_at ? dateTimeLabel(item.changed_at) : 'Not recorded',
+      note: item.note || ''
+    }));
+    pushArchiveEntry(entries, names, `${folder}/Reports/Status history.html`, encoder.encode(archiveReportHtml('Application status history', row, [{
+      title: history.available ? 'Recorded status changes' : 'Status history unavailable',
+      data: history.available ? (historyRows.length ? historyRows : 'No status changes are recorded for this application.') : 'The status history could not be loaded. The application record, files, and other reports are still included.'
+    }])));
 
     button.textContent = 'Building application folder…';
     const archive = makeZipArchive(entries);
@@ -2326,11 +2353,11 @@ function showDetails(row) {
     toolbar.className = 'uploaded-documents-toolbar';
     const heading = document.createElement('h3');
     heading.className = 'uploaded-heading';
-    heading.textContent = 'Uploaded documents';
+    heading.textContent = 'Applicant folder';
     const downloadAll = document.createElement('button');
     downloadAll.type = 'button';
     downloadAll.className = 'document-link-button document-download-button document-download-all-button';
-    downloadAll.textContent = `Download application folder · ZIP (${uploadedFiles.filter(file => file?.path).length} files)`;
+    downloadAll.textContent = `Download full applicant folder · ZIP (${uploadedFiles.filter(file => file?.path).length} files)`;
     downloadAll.disabled = false;
     downloadAll.addEventListener('click', () => void downloadAllApplicantDocuments(row, downloadAll));
     toolbar.append(heading, downloadAll);
