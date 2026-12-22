@@ -499,6 +499,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .transfer-notifications-panel h2{margin:2px 4px 10px;color:#17384c;font-size:17px}
 #transfer-notifications-list{display:grid;gap:7px}
 .transfer-notifications-empty{margin:8px 4px;color:#607988;font-size:14px}
+.sidebar-nav button[hidden],.overview-card[hidden]{display:none!important}
 .transfer-notification-card{display:grid;gap:6px;padding:7px;border:1px solid #e2eaee;border-radius:12px;background:#fff}
 .transfer-notification-item{display:grid;width:100%;gap:4px;padding:11px 12px;border:1px solid #e2eaee;border-radius:11px;background:#fff;text-align:left;color:#17384c;cursor:pointer}
 .transfer-notification-item:hover{background:#f2f8fa}
