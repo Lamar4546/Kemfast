@@ -61,7 +61,7 @@
             <button type="button" data-page="applications" data-status="incomplete">! <span>Incomplete</span></button>
             <button type="button" data-page="applications" data-stage="admin_review" data-admin-only hidden>↗ <span>Desk 2 → Admin</span><b class="nav-notification" data-notification="adminReview" hidden></b></button>
             <button type="button" data-page="applications" data-status="processing">◷ <span>Processing</span></button>
-            <button type="button" data-page="applications" data-status="approved">✓ <span>Approved</span></button>
+            <button type="button" data-page="applications" data-status="approved" data-hide-desk1>✓ <span>Approved</span></button>
             <button type="button" data-page="applications" data-status="rejected">× <span>Rejected</span></button>
             <button type="button" data-page="applications" data-status="fraud">⚑ <span>Fraud</span></button>
             <button type="button" data-page="applications" data-status="cancelled">⊘ <span>Cancelled</span></button>
@@ -109,7 +109,7 @@
                 </div>
               </div>
               <aside class="dashboard-rail">
-              <section class="overview-card" aria-labelledby="status-overview-title">
+              <section class="overview-card" id="status-overview-card" aria-labelledby="status-overview-title">
                 <h2 id="status-overview-title">Status breakdown</h2>
                 <div class="overview-status"><div><span>Completed</span><strong id="breakdown-completed-count">—</strong></div><div class="overview-track"><span id="breakdown-completed-bar"></span></div></div>
                 <div class="overview-status"><div><span>Incomplete</span><strong id="breakdown-incomplete-count">—</strong></div><div class="overview-track"><span id="breakdown-incomplete-bar"></span></div></div>
@@ -125,7 +125,7 @@
                 <strong id="qr-overview-count">—</strong>
                 <button id="view-qr-applications" class="button button-outline" type="button">View QR applications →</button>
               </section>
-              <section class="overview-card quick-actions" aria-labelledby="quick-actions-title">
+              <section class="overview-card quick-actions" id="quick-actions-card" aria-labelledby="quick-actions-title">
                 <h2 id="quick-actions-title">Quick actions</h2>
                 <button id="review-pending" class="quick-action-button" type="button"><span>◷</span> View processing applications <b>→</b></button>
                 <button id="show-completed" class="quick-action-button quick-action-muted" type="button"><span>✓</span> View completed applications <b>→</b></button>
