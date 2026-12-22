@@ -40,6 +40,7 @@ let activeDesk = null;
 let activeStage = null;
 let notificationTimer = null;
 let transferNotifications = [];
+let transferUnreadCount = 0;
 let claimedApplicationsLoadError = '';
 let notificationSnapshotReady = false;
 const seenTransferNotificationIds = new Set();
@@ -1160,10 +1161,27 @@ async function refreshTransferNotifications() {
     }
     transferNotifications = items;
     const unreadItems = items.filter(item => !item.read_at);
-    const unread = unreadItems.length;
+    let unread = unreadItems.length;
+    try {
+      const countQuery = new URLSearchParams({
+        select:'id',
+        or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
+        read_at:'is.null',
+        limit:'1'
+      });
+      const countResponse = await fetch(`${URL}/rest/v1/application_notifications?${countQuery}`, {
+        cache:'no-store',
+        headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, Prefer:'count=exact' }
+      });
+      const range = countResponse.headers.get('content-range') || '';
+      const match = countResponse.ok && range.match(/\/(\d+)$/);
+      if (match) unread = Number(match[1]);
+    } catch { /* Fall back to the loaded notification page if exact count is unavailable. */ }
+    transferUnreadCount = unread;
     const badge = document.querySelector('#transfer-notifications-count');
-    badge.textContent = unread > 9 ? '9+' : String(unread);
+    badge.textContent = String(unread);
     badge.hidden = unread === 0;
+    document.querySelector('#transfer-notifications-toggle')?.setAttribute('aria-label', `${unread} unread desk notifications`);
     const list = document.querySelector('#transfer-notifications-list');
     list.replaceChildren();
     if (!unreadItems.length) {
@@ -1203,10 +1221,12 @@ async function refreshTransferNotifications() {
           });
           if (!readResponse.ok) throw new Error('Could not mark this notification as read. Please try again.');
           item.read_at = readAt;
-          const nextUnread = transferNotifications.filter(notification => !notification.read_at).length;
+          const nextUnread = Math.max(0, transferUnreadCount - 1);
+          transferUnreadCount = nextUnread;
           const count = document.querySelector('#transfer-notifications-count');
-          count.textContent = nextUnread > 9 ? '9+' : String(nextUnread);
+          count.textContent = String(nextUnread);
           count.hidden = nextUnread === 0;
+          document.querySelector('#transfer-notifications-toggle')?.setAttribute('aria-label', `${nextUnread} unread desk notifications`);
           card.remove();
           if (!document.querySelector('#transfer-notifications-list .transfer-notification-card')) {
             const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = 'No unread notifications.'; list.replaceChildren(empty);
@@ -1835,6 +1855,34 @@ function fieldValue(row, key) {
   return row[key];
 }
 
+function jamaicanPhoneForChannels(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (digits.length === 7) return `1876${digits}`;
+  if (digits.length === 10 && /^(876|658)/.test(digits)) return `1${digits}`;
+  return digits;
+}
+
+function setApplicantContactActions(row) {
+  const email = String(row.email || '').trim();
+  const phone = String(row.phone || row.other_phone || '').trim();
+  const internationalPhone = jamaicanPhoneForChannels(phone);
+  const emailLink = document.querySelector('#contact-email');
+  const callLink = document.querySelector('#contact-call');
+  const whatsappLink = document.querySelector('#contact-whatsapp');
+  const emailValue = document.querySelector('#contact-email-value');
+  const callValue = document.querySelector('#contact-call-value');
+  const whatsappValue = document.querySelector('#contact-whatsapp-value');
+  emailLink.href = email ? `mailto:${encodeURIComponent(email)}` : '#';
+  emailValue.textContent = email || 'No email on application';
+  emailLink.setAttribute('aria-disabled', String(!email));
+  callLink.href = internationalPhone ? `tel:+${internationalPhone}` : '#';
+  callValue.textContent = phone || 'No phone on application';
+  callLink.setAttribute('aria-disabled', String(!internationalPhone));
+  whatsappLink.href = internationalPhone ? `https://wa.me/${internationalPhone}` : '#';
+  whatsappValue.textContent = phone || 'No phone on application';
+  whatsappLink.setAttribute('aria-disabled', String(!internationalPhone));
+}
+
 async function getDocumentLink(row, file, download = false) {
   const response = await fetch('/api/document-link', {
     method: 'POST',
@@ -1926,14 +1974,65 @@ function makeZipArchive(entries) {
   return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
 }
 
+function archiveValueMarkup(value) {
+  if (value === null || value === undefined || value === '') return '<span class="archive-empty">Not recorded</span>';
+  if (Array.isArray(value)) {
+    if (!value.length) return '<span class="archive-empty">None recorded</span>';
+    return `<ul>${value.map(item => `<li>${archiveValueMarkup(item)}</li>`).join('')}</ul>`;
+  }
+  if (typeof value === 'object') {
+    const rows = Object.entries(value).filter(([key]) => !key.startsWith('_')).map(([key, item]) => {
+      const label = key.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+      return `<div><dt>${safe(label)}</dt><dd>${archiveValueMarkup(item)}</dd></div>`;
+    }).join('');
+    return rows ? `<dl>${rows}</dl>` : '<span class="archive-empty">No report details recorded</span>';
+  }
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return safe(String(value)).replace(/\r?\n/g, '<br>');
+}
+
+function archiveReportHtml(title, row, sections) {
+  const applicant = `${row.first_name || ''} ${row.middle_name || ''} ${row.last_name || ''}`.replace(/\s+/g, ' ').trim();
+  const reference = String(row.id || '').slice(0, 8).toUpperCase();
+  const sectionMarkup = sections.map(section => `<section><h2>${safe(section.title)}</h2>${archiveValueMarkup(section.data)}</section>`).join('');
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} · ${safe(reference)}</title><style>body{font:15px/1.55 Arial,sans-serif;color:#173648;max-width:980px;margin:36px auto;padding:0 22px;background:#f5f8f9}header,section{background:#fff;border:1px solid #dbe6ea;border-radius:12px;padding:20px 24px;margin:0 0 16px}header{border-top:5px solid #079b9f}h1{font-size:25px;margin:0 0 5px}header p{color:#58717c;margin:4px 0}h2{font-size:18px;color:#075b7e;margin:0 0 14px;padding-bottom:9px;border-bottom:1px solid #e4ecef}dl{margin:0}dl>div{display:grid;grid-template-columns:minmax(190px,30%) 1fr;gap:14px;padding:8px 0;border-bottom:1px solid #eef2f3}dt{font-weight:700;color:#526b76}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}dd dl{padding-left:15px;border-left:2px solid #d9ebed}ul{margin:6px 0;padding-left:22px}.archive-empty{color:#70858d;font-style:italic}@media print{body{background:white;margin:0;max-width:none}header,section{break-inside:avoid;box-shadow:none}}</style><body><header><h1>${safe(title)}</h1><p>${safe(applicant)} · Application ${safe(reference)}</p><p>Submitted ${safe(dateTimeLabel(row.created_at))} · Generated ${safe(dateTimeLabel(new Date().toISOString()))}</p></header>${sectionMarkup}</body></html>`;
+}
+
+function archiveSafeName(value, fallback) {
+  return String(value || fallback).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim() || fallback;
+}
+
+function pushArchiveEntry(entries, names, path, bytes) {
+  const original = path;
+  let duplicate = 2;
+  while (names.has(path.toLowerCase())) {
+    const dot = original.lastIndexOf('.');
+    path = dot > original.lastIndexOf('/') ? `${original.slice(0, dot)} (${duplicate})${original.slice(dot)}` : `${original} (${duplicate})`;
+    duplicate++;
+  }
+  names.add(path.toLowerCase());
+  entries.push({ name: path, bytes });
+}
+
+async function loadDocumentChecksForArchive(row) {
+  const query = new URLSearchParams({ select: 'document_name,result,checked_at', application_id: `eq.${row.id}`, order: 'checked_at.desc', limit: '100' });
+  try {
+    const response = await fetch(`${URL}/rest/v1/application_document_checks?${query}`, { cache: 'no-store', headers: { apikey: KEY, Authorization: `Bearer ${accessToken}` } });
+    if (!response.ok) return { available: false, checks: [] };
+    return { available: true, checks: await response.json() };
+  } catch { return { available: false, checks: [] }; }
+}
+
 async function downloadAllApplicantDocuments(row, button) {
   const files = (Array.isArray(row.uploaded_documents) ? row.uploaded_documents : []).filter(file => file?.path);
-  if (!files.length) return;
   const originalText = button.textContent;
   button.disabled = true;
   const entries = [];
   const names = new Set();
   let totalBytes = 0;
+  const encoder = new TextEncoder();
+  const applicant = `${row.first_name || ''} ${row.last_name || ''}`.trim();
+  const folder = archiveSafeName(`KF-${String(row.id || '').slice(0, 8).toUpperCase()} - ${applicant}`, 'Kemlan application');
   try {
     for (let index = 0; index < files.length; index++) {
       const file = files[index];
@@ -1944,23 +2043,53 @@ async function downloadAllApplicantDocuments(row, button) {
       const bytes = new Uint8Array(await response.arrayBuffer());
       totalBytes += bytes.byteLength;
       if (totalBytes > 100 * 1024 * 1024) throw new Error('These documents exceed the 100 MB one-click download limit. Download them individually instead.');
-      let name = `${file.document_type || 'Document'} - ${file.name || `document-${index + 1}`}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim();
-      const originalName = name;
-      let duplicate = 2;
-      while (names.has(name.toLowerCase())) {
-        const dot = originalName.lastIndexOf('.');
-        name = dot > 0 ? `${originalName.slice(0, dot)} (${duplicate})${originalName.slice(dot)}` : `${originalName} (${duplicate})`;
-        duplicate++;
-      }
-      names.add(name.toLowerCase());
-      entries.push({ name, bytes });
+      const fileName = archiveSafeName(file.name, `document-${index + 1}`);
+      const documentType = archiveSafeName(file.document_type, 'Applicant document');
+      pushArchiveEntry(entries, names, `${folder}/Uploaded documents/${documentType} - ${fileName}`, bytes);
     }
-    button.textContent = 'Building ZIP…';
+    button.textContent = 'Adding reports…';
+    const reference = String(row.id || '').slice(0, 8).toUpperCase();
+    pushArchiveEntry(entries, names, `${folder}/README.txt`, encoder.encode([
+      'KEMLAN FINANCING · APPLICATION FOLDER',
+      `Applicant: ${applicant || 'Name not recorded'}`,
+      `Application reference: ${reference}`,
+      `Uploaded document files: ${files.length}`,
+      'The Reports folder contains the application summary and any saved Desk 1, AI, Desk 2, and metadata-check reports available to this staff account.'
+    ].join('\r\n')));
+    const summarySections = DETAIL_GROUPS.map(([title, keys]) => ({
+      title,
+      data: Object.fromEntries(keys.filter(key => key !== 'desk1_verification_report' && key !== 'desk2_assessment' && row[key] !== null && row[key] !== undefined && row[key] !== '').map(key => [FIELD_LABELS[key] || key, fieldValue(row, key)]))
+    })).filter(section => Object.keys(section.data).length);
+    pushArchiveEntry(entries, names, `${folder}/Reports/Application summary.html`, encoder.encode(archiveReportHtml('Application summary', row, summarySections)));
+
+    const intakeReport = row.desk1_verification_report && typeof row.desk1_verification_report === 'object' ? { ...row.desk1_verification_report } : null;
+    const aiReview = intakeReport?.ai_review;
+    if (intakeReport) {
+      delete intakeReport.ai_review;
+      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 1 intake report.html`, encoder.encode(archiveReportHtml('Desk 1 intake report', row, [{ title: 'Staff verification report', data: intakeReport }])));
+    }
+    if (aiReview) {
+      const aiData = getDesk1AiReviewData(aiReview) || (aiReview.report_text ? { report: aiReview.report_text } : aiReview);
+      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 1 AI review.html`, encoder.encode(archiveReportHtml('Desk 1 AI review', row, [{ title: 'System-generated review · staff verification required', data: aiData }])));
+    }
+    if (row.desk2_assessment || row.desk2_assessment_notes || row.desk2_recommendation) {
+      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 2 credit and risk assessment.html`, encoder.encode(archiveReportHtml('Desk 2 credit and risk assessment', row, [
+        { title: 'Assessment form', data: row.desk2_assessment || {} },
+        { title: 'Recommendation', data: row.desk2_recommendation || 'Not recorded' },
+        { title: 'Desk 2 notes', data: row.desk2_assessment_notes || row.desk2_review_notes || 'Not recorded' }
+      ])));
+    }
+    const checksReport = await loadDocumentChecksForArchive(row);
+    pushArchiveEntry(entries, names, `${folder}/Reports/Document metadata checks.html`, encoder.encode(archiveReportHtml('Document metadata checks', row, [
+      { title: checksReport.available ? 'Saved screening results' : 'Screening history unavailable', data: checksReport.available ? (checksReport.checks.length ? checksReport.checks.map(check => ({ document: check.document_name, checked: check.checked_at ? dateTimeLabel(check.checked_at) : 'Not recorded', result: check.result })) : 'No metadata checks are saved for this application.') : 'The saved check history could not be loaded. Existing document files and other reports are included.' }
+    ])));
+
+    button.textContent = 'Building application folder…';
     const archive = makeZipArchive(entries);
     const objectUrl = window.URL.createObjectURL(archive);
     const anchor = document.createElement('a');
     anchor.href = objectUrl;
-    anchor.download = `Kemlan-${String(row.id || '').slice(0, 8).toUpperCase()}-documents.zip`;
+    anchor.download = `${folder}.zip`;
     document.body.append(anchor); anchor.click(); anchor.remove();
     window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 60_000);
   } catch (error) {
@@ -2095,9 +2224,7 @@ function showDetails(row) {
   const statusNote = document.querySelector('#detail-status-note');
   if (statusNote) statusNote.value = '';
   configureWorkflow(row);
-  document.querySelector('#contact-email').href = `mailto:${row.email || ''}`;
-  document.querySelector('#contact-call').href = `tel:${row.phone || ''}`;
-  document.querySelector('#contact-whatsapp').href = `https://wa.me/${String(row.phone || '').replace(/\D/g, '')}`;
+  setApplicantContactActions(row);
   const fields = document.querySelector('#modal-fields');
   fields.replaceChildren();
   for (const [heading, keys] of DETAIL_GROUPS) {
@@ -2193,7 +2320,8 @@ function showDetails(row) {
     uploadControls.append(typeSelect, filePicker, uploadButton); uploadCard.append(uploadHeading, uploadHelp, uploadControls, uploadStatus); fields.append(uploadCard);
   }
   const documentCheckTargets = new Map();
-  if (Array.isArray(row.uploaded_documents) && row.uploaded_documents.length) {
+  {
+    const uploadedFiles = Array.isArray(row.uploaded_documents) ? row.uploaded_documents : [];
     const toolbar = document.createElement('div');
     toolbar.className = 'uploaded-documents-toolbar';
     const heading = document.createElement('h3');
@@ -2202,12 +2330,15 @@ function showDetails(row) {
     const downloadAll = document.createElement('button');
     downloadAll.type = 'button';
     downloadAll.className = 'document-link-button document-download-button document-download-all-button';
-    downloadAll.textContent = `Download all (${row.uploaded_documents.filter(file => file?.path).length})`;
-    downloadAll.disabled = !row.uploaded_documents.some(file => file?.path);
+    downloadAll.textContent = `Download application folder · ZIP (${uploadedFiles.filter(file => file?.path).length} files)`;
+    downloadAll.disabled = false;
     downloadAll.addEventListener('click', () => void downloadAllApplicantDocuments(row, downloadAll));
     toolbar.append(heading, downloadAll);
     fields.append(toolbar);
-    for (const file of row.uploaded_documents) {
+    if (!uploadedFiles.length) {
+      const noFiles = document.createElement('p'); noFiles.className = 'workflow-notes-empty'; noFiles.textContent = 'No applicant or staff-uploaded documents are attached yet. The ZIP will still include the application and saved reports.'; fields.append(noFiles);
+    }
+    for (const file of uploadedFiles) {
       const wrap = document.createElement('div');
       wrap.className = 'uploaded-file';
       const meta = document.createElement('div');

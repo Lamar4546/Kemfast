@@ -346,7 +346,9 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .detail-action-card select{width:100%;height:42px;margin-bottom:12px;padding:0 10px;border:1px solid #d7e0e4;border-radius:8px;background:#fff;color:#233d4b;font:inherit}
 .detail-action-card .button{width:100%;min-height:40px;justify-content:center;font-size:13px}
 .contact-actions{display:grid;gap:8px}
-.contact-actions a{display:flex;align-items:center;min-height:38px;padding:0 11px;border-radius:8px;background:#eef1f4;color:#304753;text-decoration:none;font-size:13px;font-weight:700}
+.contact-actions a{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;min-height:46px;padding:7px 11px;border-radius:8px;background:#eef1f4;color:#304753;text-decoration:none;font-size:13px;font-weight:700}
+.contact-actions a[aria-disabled="true"]{opacity:.62;cursor:not-allowed;pointer-events:none}
+.contact-actions small{max-width:100%;color:#58717c;font-size:12px;font-weight:500;overflow-wrap:anywhere}
 .contact-actions a:hover{background:#e1edf1;color:#075b7e}
 .delete-detail-button{min-height:40px;border:1px solid #f0d5d2;border-radius:8px;background:#fff;color:#a33c35;font:700 13px inherit;cursor:pointer}
 .delete-detail-button:hover{background:#fff2f1}
