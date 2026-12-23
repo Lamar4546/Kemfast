@@ -2875,7 +2875,7 @@ function configureWorkflow(row) {
   const terminalWithoutDisbursed = ['rejected','fraud','cancelled','disbursed'].includes(status);
   const assignedToCurrentDesk = (row.current_desk || row.assigned_desk) === staffRole;
   const canStaffReject = isDeskWorker && !row.deleted_at && !terminalWithoutDisbursed && ownsApplication && assignedToCurrentDesk;
-  const canDeskCancelKemlan = canStaffReject && ['desk1','desk2'].includes(staffRole);
+  const canDeskCancelKemlan = canStaffReject;
   const canCancelByApplicant = canStaffReject;
   const availableForDesk = isDeskWorker && roleStageMatch && (!row.assigned_to || ownsApplication);
   const eligible = !row.deleted_at && !terminalWithoutDisbursed && (staffRole === 'admin' ? ['desk1_intake','desk2_review','admin_review','desk3_agreement'].includes(stage) : availableForDesk);
@@ -3114,22 +3114,25 @@ async function saveStaffDecision(status, note, button, emailEventType = null) {
 }
 
 document.querySelector('#reject-application').addEventListener('click', async event => {
+  const button = event.currentTarget;
   const choice = await chooseDecisionReason('rejected');
-  if (choice) await saveStaffDecision('rejected',choice.note,event.currentTarget,choice.emailEventType);
+  if (choice) await saveStaffDecision('rejected',choice.note,button,choice.emailEventType);
 });
 document.querySelector('#fraud-application').addEventListener('click', async event => {
+  const button = event.currentTarget;
   const choice = await chooseDecisionReason('fraud');
-  if (choice) await saveStaffDecision('fraud',choice.note,event.currentTarget,choice.emailEventType);
+  if (choice) await saveStaffDecision('fraud',choice.note,button,choice.emailEventType);
 });
 document.querySelector('#cancel-application').addEventListener('click', () => {
   const menu = document.querySelector('.decision-cancellation-menu');
   menu.hidden = !menu.hidden;
 });
 document.querySelectorAll('.decision-cancellation-menu [data-cancel-kind]').forEach(option => option.addEventListener('click', async event => {
-  const kind = event.currentTarget.dataset.cancelKind;
+  const button = event.currentTarget;
+  const kind = button.dataset.cancelKind;
   document.querySelector('.decision-cancellation-menu').hidden = true;
   const choice = await chooseDecisionReason('cancelled',kind);
-  if (choice) await saveStaffDecision('cancelled',choice.note,event.currentTarget,choice.emailEventType);
+  if (choice) await saveStaffDecision('cancelled',choice.note,button,choice.emailEventType);
 }));
 
 document.querySelector('#save-detail-status').addEventListener('click', async event => {
