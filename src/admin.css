@@ -637,6 +637,8 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 #dashboard button:focus-visible,#details-modal button:focus-visible{outline:3px solid #15a9a044;outline-offset:2px}
 #dashboard button:disabled,#details-modal button:disabled{cursor:not-allowed;opacity:.62}
 .row-open-application{font-family:inherit}
+.upload-delivery-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.upload-delivery-actions .button{flex:1 1 125px;justify-content:center}
 .decision-reason-dialog{width:min(520px,calc(100vw - 32px));max-width:none;padding:26px;border:1px solid #d8e4e8;border-radius:18px;color:#17384c;box-shadow:0 24px 80px #102b3d45}
 .decision-reason-dialog::backdrop{background:#10233388;backdrop-filter:blur(3px)}
 .decision-reason-dialog h2{margin:0 0 8px;font-size:22px}

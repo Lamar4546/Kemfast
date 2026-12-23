@@ -1968,7 +1968,8 @@ function setApplicantContactActions(row) {
   const emailValue = document.querySelector('#contact-email-value');
   const callValue = document.querySelector('#contact-call-value');
   const whatsappValue = document.querySelector('#contact-whatsapp-value');
-  emailLink.href = email ? `mailto:${encodeURIComponent(email)}` : '#';
+  emailLink.href = email ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(email)}` : '#';
+  emailLink.target = '_blank'; emailLink.rel = 'noopener noreferrer';
   emailValue.textContent = email || 'No email on application';
   emailLink.setAttribute('aria-disabled', String(!email));
   callLink.href = internationalPhone ? `tel:+${internationalPhone}` : '#';
@@ -3392,6 +3393,7 @@ documentRequestButton.addEventListener('click', async () => {
     document.querySelector('#document-request-url').value = result.url;
     document.querySelector('#document-request-expiry').textContent = `Expires ${dateTimeLabel(result.expiresAt)}. Creating a new link will deactivate the previous one.`;
     document.querySelector('#document-request-result').hidden = false;
+    initializeUploadDeliveryActions();
     documentRequestButton.textContent = 'Create a new link';
   } catch (error) {
     status.textContent = error.message;
@@ -3401,6 +3403,31 @@ documentRequestButton.addEventListener('click', async () => {
     documentRequestButton.disabled = false;
   }
 });
+
+function initializeUploadDeliveryActions() {
+  const result = document.querySelector('#document-request-result');
+  let actions = result.querySelector('.upload-delivery-actions');
+  if (!actions) {
+    actions = document.createElement('div'); actions.className = 'upload-delivery-actions';
+    for (const [channel,label] of [['whatsapp','Send to WhatsApp'],['email','Send to email']]) {
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'button button-primary'; button.textContent = label;
+      button.addEventListener('click', async () => {
+        const status = document.querySelector('#document-request-status');
+        if (!selectedApplication) return;
+        button.disabled = true; status.hidden = false; status.textContent = `Sending to ${channel === 'email' ? 'email' : 'WhatsApp'}…`;
+        try {
+          const response = await fetch('/api/send-document-upload-link', {method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${accessToken}`},body:JSON.stringify({applicationId:selectedApplication.id,channel,url:document.querySelector('#document-request-url').value})});
+          const body = await response.json().catch(()=>({}));
+          if (!response.ok) throw new Error(body.error || 'The message could not be sent.');
+          status.textContent = channel === 'email' ? 'Upload link sent to the applicant’s email.' : 'Upload link sent to the applicant’s WhatsApp.';
+        } catch (error) { status.textContent = error.message; }
+        finally { button.disabled = false; }
+      });
+      actions.append(button);
+    }
+    result.append(actions);
+  }
+}
 document.querySelector('#copy-document-request').addEventListener('click', async event => {
   const input = document.querySelector('#document-request-url');
   const button = event.currentTarget;
