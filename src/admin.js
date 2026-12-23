@@ -1516,7 +1516,7 @@ async function loadApplications() {
     tr.dataset.desk = row.current_desk || row.assigned_desk || 'desk1';
     tr.dataset.assignedDesk = row.assigned_desk || row.current_desk || 'desk1';
     tr.dataset.assignedTo = row.assigned_to || '';
-    tr.dataset.claimedAt = row.desk1_claimed_at || '';
+    tr.dataset.claimedAt = row.claimed_at || ((row.current_desk || row.assigned_desk || 'desk1') === 'desk1' ? row.desk1_claimed_at : '') || '';
     tr.dataset.submittedAt = row.created_at || '';
     const workflowStage = applicationWorkflowStage(row);
     tr.dataset.workflowStage = workflowStage;
