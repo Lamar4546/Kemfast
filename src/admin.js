@@ -2070,28 +2070,76 @@ function makeZipArchive(entries) {
   return new Blob([...localParts, ...centralParts, end], { type: 'application/zip' });
 }
 
-function archiveValueMarkup(value) {
-  if (value === null || value === undefined || value === '') return '<span class="archive-empty">Not recorded</span>';
-  if (Array.isArray(value)) {
-    if (!value.length) return '<span class="archive-empty">None recorded</span>';
-    return `<ul>${value.map(item => `<li>${archiveValueMarkup(item)}</li>`).join('')}</ul>`;
+async function archiveReportPdf(title, row, sections) {
+  const { PDFDocument, StandardFonts, rgb } = await import('pdf-lib');
+  const pdf = await PDFDocument.create();
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  pdf.setTitle(title); pdf.setAuthor('KemLan Financing Limited');
+  const navy = rgb(0.08, 0.21, 0.28), teal = rgb(0.02, 0.48, 0.51), muted = rgb(0.32, 0.42, 0.47);
+  const pages = []; let page, y;
+  const clean = (value, font) => Array.from(String(value ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u2192/g, ' > ').replace(/\u00a0/g, ' ')).map(char => {
+    try { font.encodeText(char); return char; } catch { return '?'; }
+  }).join('');
+  const newPage = () => {
+    page = pdf.addPage([595, 842]); pages.push(page); y = 795;
+    page.drawRectangle({x:40,y:812,width:515,height:4,color:teal});
+  };
+  const line = (value, {font = regular, size = 10, color = navy, indent = 0} = {}) => {
+    const text = clean(value,font); const width = 515 - indent;
+    const paragraphs = text.split(/\r?\n/);
+    for (const paragraph of paragraphs) {
+      let current = '';
+      const emit = () => {
+        if (y < 55) newPage();
+        if (current) page.drawText(current,{x:40+indent,y,size,font,color});
+        y -= size + 5; current = '';
+      };
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (font.widthOfTextAtSize(candidate,size) <= width) { current = candidate; continue; }
+        if (current) emit();
+        for (const char of word) {
+          if (current && font.widthOfTextAtSize(current + char,size) > width) emit();
+          current += char;
+        }
+      }
+      emit();
+    }
+  };
+  const label = key => key.replace(/_/g,' ').replace(/\b\w/g, char => char.toUpperCase());
+  const writeValue = (value, depth = 0) => {
+    const indent = Math.min(depth * 12, 72);
+    if (value === null || value === undefined || value === '') { line('Not recorded',{indent,color:muted}); return; }
+    if (Array.isArray(value)) {
+      if (!value.length) line('None recorded',{indent,color:muted});
+      else for (const [index,item] of value.entries()) {
+        if (typeof item === 'object' && item !== null) { line(`Item ${index + 1}`,{font:bold,indent,color:teal}); writeValue(item,depth+1); }
+        else line(`- ${typeof item === 'boolean' ? (item ? 'Yes' : 'No') : item}`,{indent});
+      }
+    } else if (typeof value === 'object') {
+      const fields = Object.entries(value).filter(([key]) => !key.startsWith('_'));
+      if (!fields.length) line('No report details recorded',{indent,color:muted});
+      for (const [key,item] of fields) {
+        line(label(key),{font:bold,indent,color:muted});
+        writeValue(item,depth+1); y -= 3;
+      }
+    } else line(typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value,{indent});
+  };
+  newPage();
+  line(title,{font:bold,size:19,color:teal});
+  line(`${[row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ')} | Application ${String(row.id || '').slice(0,8).toUpperCase()}`,{font:bold,size:11});
+  line(`Submitted ${dateTimeLabel(row.created_at)} | Generated ${dateTimeLabel(new Date().toISOString())}`,{color:muted});
+  y -= 14;
+  for (const section of sections) {
+    if (y < 110) newPage();
+    line(section.title,{font:bold,size:13,color:teal}); y -= 4;
+    writeValue(section.data); y -= 12;
   }
-  if (typeof value === 'object') {
-    const rows = Object.entries(value).filter(([key]) => !key.startsWith('_')).map(([key, item]) => {
-      const label = key.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
-      return `<div><dt>${safe(label)}</dt><dd>${archiveValueMarkup(item)}</dd></div>`;
-    }).join('');
-    return rows ? `<dl>${rows}</dl>` : '<span class="archive-empty">No report details recorded</span>';
+  for (const [index,p] of pages.entries()) {
+    p.drawText(`Confidential - KemLan Financing | ${index+1} / ${pages.length}`,{x:40,y:30,size:8,font:regular,color:muted});
   }
-  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
-  return safe(String(value)).replace(/\r?\n/g, '<br>');
-}
-
-function archiveReportHtml(title, row, sections) {
-  const applicant = `${row.first_name || ''} ${row.middle_name || ''} ${row.last_name || ''}`.replace(/\s+/g, ' ').trim();
-  const reference = String(row.id || '').slice(0, 8).toUpperCase();
-  const sectionMarkup = sections.map(section => `<section><h2>${safe(section.title)}</h2>${archiveValueMarkup(section.data)}</section>`).join('');
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${safe(title)} · ${safe(reference)}</title><style>body{font:15px/1.55 Arial,sans-serif;color:#173648;max-width:980px;margin:36px auto;padding:0 22px;background:#f5f8f9}header,section{background:#fff;border:1px solid #dbe6ea;border-radius:12px;padding:20px 24px;margin:0 0 16px}header{border-top:5px solid #079b9f}h1{font-size:25px;margin:0 0 5px}header p{color:#58717c;margin:4px 0}h2{font-size:18px;color:#075b7e;margin:0 0 14px;padding-bottom:9px;border-bottom:1px solid #e4ecef}dl{margin:0}dl>div{display:grid;grid-template-columns:minmax(190px,30%) 1fr;gap:14px;padding:8px 0;border-bottom:1px solid #eef2f3}dt{font-weight:700;color:#526b76}dd{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}dd dl{padding-left:15px;border-left:2px solid #d9ebed}ul{margin:6px 0;padding-left:22px}.archive-empty{color:#70858d;font-style:italic}@media print{body{background:white;margin:0;max-width:none}header,section{break-inside:avoid;box-shadow:none}}</style><body><header><h1>${safe(title)}</h1><p>${safe(applicant)} · Application ${safe(reference)}</p><p>Submitted ${safe(dateTimeLabel(row.created_at))} · Generated ${safe(dateTimeLabel(new Date().toISOString()))}</p></header>${sectionMarkup}</body></html>`;
+  return pdf.save();
 }
 
 function archiveSafeName(value, fallback) {
@@ -2165,35 +2213,35 @@ async function downloadAllApplicantDocuments(row, button) {
       title,
       data: Object.fromEntries(keys.filter(key => key !== 'desk1_verification_report' && key !== 'desk2_assessment' && row[key] !== null && row[key] !== undefined && row[key] !== '').map(key => [FIELD_LABELS[key] || key, fieldValue(row, key)]))
     })).filter(section => Object.keys(section.data).length);
-    pushArchiveEntry(entries, names, `${folder}/Reports/Application summary.html`, encoder.encode(archiveReportHtml('Application summary', row, summarySections)));
+    pushArchiveEntry(entries, names, `${folder}/Reports/Application summary.pdf`, await archiveReportPdf('Application summary', row, summarySections));
 
     const reportKeys = new Set(['uploaded_documents', 'desk1_verification_report', 'desk2_assessment']);
     const completeRecord = Object.fromEntries(Object.entries(row)
       .filter(([key, value]) => !reportKeys.has(key) && value !== null && value !== undefined && value !== '')
       .map(([key, value]) => [FIELD_LABELS[key] || key.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase()), FIELD_LABELS[key] ? fieldValue(row, key) : value]));
-    pushArchiveEntry(entries, names, `${folder}/Reports/Complete application record.html`, encoder.encode(archiveReportHtml('Complete application record', row, [{ title: 'All saved application fields', data: completeRecord }])));
+    pushArchiveEntry(entries, names, `${folder}/Reports/Complete application record.pdf`, await archiveReportPdf('Complete application record', row, [{ title: 'All saved application fields', data: completeRecord }]));
 
     const intakeReport = row.desk1_verification_report && typeof row.desk1_verification_report === 'object' ? { ...row.desk1_verification_report } : null;
     const aiReview = intakeReport?.ai_review;
     if (intakeReport) {
       delete intakeReport.ai_review;
-      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 1 intake report.html`, encoder.encode(archiveReportHtml('Desk 1 intake report', row, [{ title: 'Staff verification report', data: intakeReport }])));
+      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 1 intake report.pdf`, await archiveReportPdf('Desk 1 intake report', row, [{ title: 'Staff verification report', data: intakeReport }]));
     }
     if (aiReview) {
       const aiData = getDesk1AiReviewData(aiReview) || (aiReview.report_text ? { report: aiReview.report_text } : aiReview);
-      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 1 AI review.html`, encoder.encode(archiveReportHtml('Desk 1 AI review', row, [{ title: 'System-generated review · staff verification required', data: aiData }])));
+      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 1 AI review.pdf`, await archiveReportPdf('Desk 1 AI review', row, [{ title: 'System-generated review · staff verification required', data: aiData }]));
     }
     if (row.desk2_assessment || row.desk2_assessment_notes || row.desk2_recommendation) {
-      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 2 credit and risk assessment.html`, encoder.encode(archiveReportHtml('Desk 2 credit and risk assessment', row, [
+      pushArchiveEntry(entries, names, `${folder}/Reports/Desk 2 credit and risk assessment.pdf`, await archiveReportPdf('Desk 2 credit and risk assessment', row, [
         { title: 'Assessment form', data: row.desk2_assessment || {} },
         { title: 'Recommendation', data: row.desk2_recommendation || 'Not recorded' },
         { title: 'Desk 2 notes', data: row.desk2_assessment_notes || row.desk2_review_notes || 'Not recorded' }
-      ])));
+      ]));
     }
     const checksReport = await loadDocumentChecksForArchive(row);
-    pushArchiveEntry(entries, names, `${folder}/Reports/Document metadata checks.html`, encoder.encode(archiveReportHtml('Document metadata checks', row, [
+    pushArchiveEntry(entries, names, `${folder}/Reports/Document metadata checks.pdf`, await archiveReportPdf('Document metadata checks', row, [
       { title: checksReport.available ? 'Saved screening results' : 'Screening history unavailable', data: checksReport.available ? (checksReport.checks.length ? checksReport.checks.map(check => ({ document: check.document_name, checked: check.checked_at ? dateTimeLabel(check.checked_at) : 'Not recorded', result: check.result })) : 'No metadata checks are saved for this application.') : 'The saved check history could not be loaded. Existing document files and other reports are included.' }
-    ])));
+    ]));
     const history = await loadStatusHistoryForArchive(row);
     const historyRows = history.entries.map(item => ({
       change: `${item.old_status ? statusLabel(item.old_status) : 'Submitted'} → ${statusLabel(item.new_status)}`,
@@ -2202,10 +2250,10 @@ async function downloadAllApplicantDocuments(row, button) {
       date: item.changed_at ? dateTimeLabel(item.changed_at) : 'Not recorded',
       note: item.note || ''
     }));
-    pushArchiveEntry(entries, names, `${folder}/Reports/Status history.html`, encoder.encode(archiveReportHtml('Application status history', row, [{
+    pushArchiveEntry(entries, names, `${folder}/Reports/Status history.pdf`, await archiveReportPdf('Application status history', row, [{
       title: history.available ? 'Recorded status changes' : 'Status history unavailable',
       data: history.available ? (historyRows.length ? historyRows : 'No status changes are recorded for this application.') : 'The status history could not be loaded. The application record, files, and other reports are still included.'
-    }])));
+    }]));
 
     button.textContent = 'Building application folder…';
     const archive = makeZipArchive(entries);
