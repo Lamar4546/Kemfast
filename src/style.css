@@ -150,3 +150,4 @@ footer>span,footer>a:not(.footer-logo){
  .application-draft-status{margin:10px 0 14px;color:#667d87;font-size:12px;line-height:1.5}
 [hidden]{display:none!important}
 #next-button[hidden]{display:none!important}
+[aria-invalid="true"]{border-color:#c94442!important;box-shadow:0 0 0 3px #c944421c!important}

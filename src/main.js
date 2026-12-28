@@ -102,10 +102,38 @@ function updateStep() {
 
 function validateStep() {
   for (const input of STEPS[currentStep].querySelectorAll('input, select, textarea')) {
-    if (!input.checkValidity()) { input.reportValidity(); return false; }
+    if (!input.checkValidity()) {
+      const label = input.closest('label')?.querySelector('span')?.textContent?.replace('*', '').trim()
+        || input.name.replaceAll('_', ' ')
+        || 'this field';
+      input.setAttribute('aria-invalid', 'true');
+      ERROR.textContent = `Please complete or check “${label}” before continuing.`;
+      ERROR.hidden = false;
+      input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => {
+        input.focus({ preventScroll: true });
+        input.reportValidity();
+      }, 250);
+      return false;
+    }
   }
   return true;
 }
+
+FORM.addEventListener('input', event => {
+  const input = event.target;
+  if (input instanceof HTMLElement && input.matches('input, select, textarea') && input.checkValidity()) {
+    input.removeAttribute('aria-invalid');
+    ERROR.hidden = true;
+  }
+});
+FORM.addEventListener('change', event => {
+  const input = event.target;
+  if (input instanceof HTMLElement && input.matches('input, select, textarea') && input.checkValidity()) {
+    input.removeAttribute('aria-invalid');
+    ERROR.hidden = true;
+  }
+});
 
 NEXT.addEventListener('click', () => {
   if (!validateStep()) return;
