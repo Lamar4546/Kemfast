@@ -19,6 +19,18 @@ async function insertApplication(base, key, application) {
   return { response, result };
 }
 
+const OPTIONAL_PUBLIC_COLUMNS = new Set([
+  'middle_name', 'other_phone', 'branch_department', 'promo_code', 'documents',
+  'uploaded_documents', 'marketing_consent', 'ai_processing_consent',
+  'whatsapp_document_updates_consent'
+]);
+
+function missingSchemaColumn(result) {
+  if (result?.code !== 'PGRST204') return null;
+  const message = [result.message, result.details, result.hint].filter(Boolean).join(' ');
+  return message.match(/(?:the\s+)?['\"]([a-z_]+)['\"]\s+column/i)?.[1] || null;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -34,36 +46,36 @@ export default async function handler(req, res) {
   }
 
   try {
-    const firstAttempt = await insertApplication(base, anonKey, application);
-    let { response, result } = firstAttempt;
+    let retryApplication = { ...application };
+    let response;
+    let result;
+    let removedOptionalColumns = new Set();
+    for (let attempt = 0; attempt < OPTIONAL_PUBLIC_COLUMNS.size + 1; attempt++) {
+      ({ response, result } = await insertApplication(base, anonKey, retryApplication));
+      if (response.ok) return json(res, 201, {
+        submitted: true,
+        whatsappConsentStored: !removedOptionalColumns.has('whatsapp_document_updates_consent'),
+        aiConsentStored: !removedOptionalColumns.has('ai_processing_consent')
+      });
+      const missingColumn = missingSchemaColumn(result);
+      if (!missingColumn || !OPTIONAL_PUBLIC_COLUMNS.has(missingColumn) || removedOptionalColumns.has(missingColumn)) break;
+      delete retryApplication[missingColumn];
+      removedOptionalColumns.add(missingColumn);
+    }
     if (!response.ok) {
       const message = [result.message, result.details, result.hint].filter(Boolean).join(' ');
-      const schemaCacheError = /schema cache|PGRST204/i.test(message) || result.code === 'PGRST204';
-      const missingWhatsappConsent = /whatsapp_document_updates_consent/i.test(message);
-      const missingAiConsent = /ai_processing_consent/i.test(message);
-      if (schemaCacheError || missingWhatsappConsent || missingAiConsent) {
-        const retryApplication = { ...application };
-        const removeWhatsappConsent = missingWhatsappConsent || schemaCacheError;
-        const removeAiConsent = missingAiConsent || schemaCacheError;
-        if (removeWhatsappConsent) delete retryApplication.whatsapp_document_updates_consent;
-        if (removeAiConsent) delete retryApplication.ai_processing_consent;
-        const retry = await insertApplication(base, anonKey, retryApplication);
-        if (retry.response.ok) return json(res, 201, {
-          submitted: true,
-          whatsappConsentStored: !removeWhatsappConsent,
-          aiConsentStored: !removeAiConsent
-        });
-        response = retry.response;
-        result = retry.result;
-      }
       const code = String(result.code || 'unknown').slice(0, 40);
       const category = /row-level security|permission denied|not allowed/i.test(String(result.message || '')) ? 'permission_or_policy'
         : /constraint|violates/i.test(String(result.message || '')) ? 'data_constraint'
           : /column|schema cache|PGRST204/i.test(String(result.message || '')) ? 'schema_mismatch' : 'supabase_error';
-      console.error('Public application insert failed:', { status: response.status, code, category });
+      console.error('Public application insert failed:', {
+        status: response.status,
+        code,
+        category,
+        missingOptionalColumn: missingSchemaColumn(result)
+      });
       return json(res, response.status >= 500 ? 502 : response.status, { error: 'We could not save your application. Please try again, or call (876) 790-7674 for help.' });
     }
-    return json(res, 201, { submitted: true, whatsappConsentStored: true, aiConsentStored: true });
   } catch {
     return json(res, 502, { error: 'We could not reach the application service. Please check your connection and try again, or call (876) 790-7674 for help.' });
   }
