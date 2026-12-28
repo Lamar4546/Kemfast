@@ -656,3 +656,30 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 @media(max-width:600px){.decision-reason-dialog{padding:20px}.decision-reason-actions>*{flex:1}}
 
 @media(min-width:701px){#dashboard.admin-workspace .stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+/* Increase small desktop workspace text while preserving the compact mobile layout. */
+@media(min-width:821px){
+  .admin-sidebar{font-size:15px}
+  .sidebar-nav .nav-caption{font-size:11px}
+  .sidebar-nav button{font-size:14px}
+  .dashboard-topbar h1{font-size:clamp(34px,3vw,44px)}
+  .staff-chip strong{font-size:14px}
+  .staff-chip small{font-size:12px}
+  .stat-card span{font-size:13px}
+  .overview-card p,.applications-heading p,.dashboard-tools p{font-size:15px}
+  .applications-heading h2,.dashboard-tools h2{font-size:25px}
+  .application-filters label{font-size:14px}
+  .application-filters input,.application-filters select{font-size:15px}
+  .filter-button,.clear-button,.refresh-button{font-size:15px}
+  .table-card th{font-size:12px}
+  .table-card td{font-size:15px}
+  .table-card td small{font-size:14px}
+  .status-badge,.source-badge{font-size:13px}
+  .status-select{font-size:14px}
+  .delete-application{font-size:13px}
+  .admin-note{font-size:14px}
+  .row-open-application{font-size:14px}
+  .detail-actions,.detail-actions label,.detail-actions p{font-size:15px}
+  .detail-actions input,.detail-actions select,.detail-actions textarea{font-size:15px}
+  .detail-actions .button{font-size:14px}
+}
