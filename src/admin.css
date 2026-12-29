@@ -647,6 +647,7 @@ body:not(.admin-signed-in)>.admin-main{display:grid;place-items:center;width:100
 .decision-reason-help{margin:0 0 18px;color:#607986}
 .decision-reason-dialog label{display:grid;gap:8px;font-weight:700}
 .decision-reason-dialog select{width:100%;min-height:48px;padding:10px 13px;border:1px solid #cddde3;border-radius:10px;background:#fff;color:#17384c;font:inherit}
+.decision-other-reason{margin-top:14px}.decision-other-reason>label{display:block;margin-bottom:7px;font-weight:700}.decision-other-reason-text{box-sizing:border-box;width:100%;min-height:110px;padding:11px 13px;border:1px solid #cddde3;border-radius:10px;background:#fff;color:#17384c;font:inherit;resize:vertical}.decision-other-reason-text:focus{border-color:#07869a;outline:3px solid #07869a22}
 .decision-reason-actions,.decision-cancellation-options,.decision-cancellation-menu{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
 .decision-reason-actions{justify-content:flex-end}
 .decision-reason-dialog button:disabled{opacity:.55;cursor:not-allowed}

@@ -79,7 +79,7 @@ function chooseDecisionReason(status, fixedCancelKind = null) {
     let dialog = document.querySelector('#decision-reason-dialog');
     if (!dialog) {
       dialog = document.createElement('dialog'); dialog.id = 'decision-reason-dialog'; dialog.className = 'decision-reason-dialog';
-      dialog.innerHTML = '<form method="dialog"><h2 class="decision-reason-title"></h2><p class="decision-reason-help">Choose a reason to record with this decision.</p><div class="decision-cancellation-options" hidden><button type="button" class="button button-outline" data-cancel-kind="kemlan">Cancelled by Kemlan</button><button type="button" class="button button-outline" data-cancel-kind="applicant">Cancelled by applicant</button></div><label class="decision-reason-label">Reason<select class="decision-reason-select" required><option value="">Choose a reason</option></select></label><div class="decision-reason-actions"><button type="button" class="button button-outline" data-reason-cancel>Go back</button><button type="submit" class="button button-primary" data-reason-confirm disabled>Confirm decision</button></div></form>';
+      dialog.innerHTML = '<form method="dialog"><h2 class="decision-reason-title"></h2><p class="decision-reason-help">Choose a reason to record with this decision.</p><div class="decision-cancellation-options" hidden><button type="button" class="button button-outline" data-cancel-kind="kemlan">Cancelled by Kemlan</button><button type="button" class="button button-outline" data-cancel-kind="applicant">Cancelled by applicant</button></div><label class="decision-reason-label">Reason<select class="decision-reason-select" required><option value="">Choose a reason</option></select></label><div class="decision-other-reason" hidden><label for="decision-other-reason-text">Explain the reason</label><textarea id="decision-other-reason-text" class="decision-other-reason-text" rows="4" maxlength="1000" placeholder="Enter the decision reason"></textarea></div><div class="decision-reason-actions"><button type="button" class="button button-outline" data-reason-cancel>Go back</button><button type="submit" class="button button-primary" data-reason-confirm disabled>Confirm decision</button></div></form>';
       document.body.append(dialog);
     }
     const form = dialog.querySelector('form');
@@ -87,12 +87,17 @@ function chooseDecisionReason(status, fixedCancelKind = null) {
     const selector = dialog.querySelector('.decision-reason-select');
     const kindOptions = dialog.querySelector('.decision-cancellation-options');
     const reasonLabel = dialog.querySelector('.decision-reason-label');
+    const otherReason = dialog.querySelector('.decision-other-reason');
+    const otherReasonText = dialog.querySelector('.decision-other-reason-text');
     const confirm = dialog.querySelector('[data-reason-confirm]');
     const back = dialog.querySelector('[data-reason-cancel]');
     let selectedKind = status === 'cancelled' ? (fixedCancelKind ? `cancelled_${fixedCancelKind}` : '') : status;
     title.textContent = status === 'cancelled' ? 'Cancel application' : status === 'fraud' ? 'Mark suspected fraud' : 'Reject application';
     kindOptions.hidden = status !== 'cancelled' || Boolean(fixedCancelKind);
     reasonLabel.hidden = status === 'cancelled' && !fixedCancelKind;
+    otherReason.hidden = true;
+    otherReasonText.value = '';
+    otherReasonText.required = false;
     selector.replaceChildren(new Option('Choose a reason',''));
     confirm.disabled = true;
     const setKind = kind => {
@@ -101,6 +106,9 @@ function chooseDecisionReason(status, fixedCancelKind = null) {
       for (const option of DECISION_REASON_OPTIONS[selectedKind] || []) selector.add(new Option(option,option));
       kindOptions.hidden = true;
       reasonLabel.hidden = false;
+      otherReason.hidden = true;
+      otherReasonText.value = '';
+      otherReasonText.required = false;
       confirm.disabled = true;
     };
     if (fixedCancelKind || status !== 'cancelled') {
@@ -108,7 +116,14 @@ function chooseDecisionReason(status, fixedCancelKind = null) {
       for (const option of DECISION_REASON_OPTIONS[selectedKind] || []) selector.add(new Option(option,option));
     }
     for (const button of kindOptions.querySelectorAll('[data-cancel-kind]')) button.onclick = () => setKind(button.dataset.cancelKind);
-    selector.onchange = () => { confirm.disabled = !selector.value; };
+    const updateConfirmState = () => {
+      const needsOther = selector.value === 'Other';
+      otherReason.hidden = !needsOther;
+      otherReasonText.required = needsOther;
+      confirm.disabled = !selector.value || (needsOther && !otherReasonText.value.trim());
+    };
+    selector.onchange = updateConfirmState;
+    otherReasonText.oninput = updateConfirmState;
     let finished = false;
     const finish = value => {
       if (finished) return;
@@ -121,8 +136,8 @@ function chooseDecisionReason(status, fixedCancelKind = null) {
     back.onclick = () => { dialog.close(); finish(null); };
     form.onsubmit = event => {
       event.preventDefault();
-      if (!selector.value || !selectedKind) return;
-      const value = selector.value;
+      if (!selector.value || !selectedKind || (selector.value === 'Other' && !otherReasonText.value.trim())) return;
+      const value = selector.value === 'Other' ? `Other: ${otherReasonText.value.trim()}` : selector.value;
       let note = value;
       let emailEventType = null;
       if (selectedKind === 'cancelled_kemlan') note = `Cancelled by Kemlan. Reason: ${value}`;
