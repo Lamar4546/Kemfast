@@ -1566,8 +1566,10 @@ async function loadApplications() {
   document.querySelector('#pending-count').textContent = staffRole === 'desk1'
     ? desk1Rows.filter(row => applicationStatus(row) === 'processing').length
     : summary.counts.processing;
-  document.querySelector('#approved-count').textContent = summary.counts.approved;
-  document.querySelector('#incomplete-count').textContent = desk1Rows.filter(row => applicationStatus(row) === 'incomplete').length;
+  const approvedCount = document.querySelector('#approved-count');
+  const incompleteCount = document.querySelector('#incomplete-count');
+  if (approvedCount) approvedCount.textContent = summary.counts.approved;
+  if (incompleteCount) incompleteCount.textContent = desk1Rows.filter(row => applicationStatus(row) === 'incomplete').length;
   const breakdownIds = { completed: 'completed', incomplete: 'incomplete', pending: 'processing', approved: 'approved', rejected: 'rejected', fraud: 'fraud', cancelled: 'cancelled', disbursed: 'disbursed' };
   for (const [key, status] of Object.entries(breakdownIds)) {
     const count = summary.counts[status];
