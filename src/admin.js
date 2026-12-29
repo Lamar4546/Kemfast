@@ -47,6 +47,10 @@ const seenTransferNotificationIds = new Set();
 let dashboardRefreshInProgress = false;
 let desk1SlaTimer = null;
 let feedbackTimer = null;
+let idleWarningTimer = null;
+let idleLogoutTimer = null;
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const IDLE_WARNING_MS = 2 * 60 * 1000;
 let applicationRows = [];
 let closedApplicationDeskOwners = new Map();
 let activityRows = [];
@@ -58,6 +62,8 @@ document.querySelector('#status-filter').append(disbursedFilterOption);
 const deletedFilterOption = document.createElement('option');
 deletedFilterOption.value = 'deleted'; deletedFilterOption.textContent = 'Deleted';
 document.querySelector('#status-filter').append(deletedFilterOption);
+const defaultStatusFilterOptions = [...document.querySelector('#status-filter').options];
+const originalSidebarChildren = [...document.querySelector('#sidebar-nav').children];
 const deletedDetailOption = document.createElement('option');
 deletedDetailOption.value = 'deleted'; deletedDetailOption.textContent = 'Deleted · archived'; deletedDetailOption.disabled = true;
 document.querySelector('#detail-status').append(deletedDetailOption);
@@ -1057,11 +1063,63 @@ function showError(message) {
   errorBox.textContent = message;
   errorBox.hidden = false;
 }
+
+function configureDesk1Navigation() {
+  const nav = document.querySelector('#sidebar-nav');
+  if (!nav) return;
+  originalSidebarChildren.forEach(child => nav.append(child));
+  const deskCaption = [...nav.querySelectorAll('.nav-caption')].find(item => item.textContent.trim() === 'DESKS');
+  const applicationsCaption = [...nav.querySelectorAll('.nav-caption')].find(item => item.textContent.trim() === 'APPLICATIONS');
+  const deskButton = nav.querySelector('[data-page="desk"][data-desk="desk1"]');
+  if (staffRole === 'desk1') {
+    if (deskCaption && applicationsCaption && deskButton) {
+      deskCaption.textContent = 'MY DESK';
+      nav.insertBefore(deskCaption, applicationsCaption);
+      nav.insertBefore(deskButton, applicationsCaption);
+      const deskLabel = deskButton.querySelector('span');
+      if (deskLabel) deskLabel.textContent = 'My Desk';
+    }
+    const allApplications = nav.querySelector('[data-page="applications"]:not([data-status]):not([data-source]):not([data-stage])');
+    const statusButtons = [
+      nav.querySelector('[data-page="applications"][data-status="processing"]'),
+      nav.querySelector('[data-page="applications"][data-status="incomplete"]'),
+      nav.querySelector('[data-page="applications"][data-status="cancelled"]'),
+      nav.querySelector('[data-page="applications"][data-status="rejected"]'),
+      nav.querySelector('[data-page="applications"][data-status="fraud"]'),
+      nav.querySelector('[data-page="applications"][data-stage="desk2_review"]')
+    ].filter(Boolean);
+    let previous = allApplications;
+    for (const button of statusButtons) { previous.after(button); previous = button; }
+    const transferLabel = nav.querySelector('[data-page="applications"][data-stage="desk2_review"] span');
+    if (transferLabel) transferLabel.textContent = 'Transferred to Desk 2';
+    const cancelledLabel = nav.querySelector('[data-page="applications"][data-status="cancelled"] span');
+    if (cancelledLabel) cancelledLabel.textContent = 'Canceled';
+  } else {
+    if (deskCaption) deskCaption.textContent = 'DESKS';
+    if (deskButton?.querySelector('span')) deskButton.querySelector('span').textContent = 'Desk 1';
+    const cancelledLabel = nav.querySelector('[data-page="applications"][data-status="cancelled"] span');
+    if (cancelledLabel) cancelledLabel.textContent = 'Cancelled';
+  }
+  const statusFilter = document.querySelector('#status-filter');
+  if (staffRole === 'desk1') {
+    statusFilter.replaceChildren(
+      new Option('All statuses', 'all'), new Option('Processing', 'processing'), new Option('Incomplete', 'incomplete'),
+      new Option('Canceled', 'cancelled'), new Option('Rejected', 'rejected'), new Option('Fraud', 'fraud'),
+      new Option('Transferred to Desk 2', 'transferred_to_desk2')
+    );
+  } else {
+    statusFilter.replaceChildren(...defaultStatusFilterOptions.map(option => new Option(option.textContent, option.value, option.defaultSelected, option.selected)));
+  }
+}
+
 function setSignedIn(signedIn) {
   loginPanel.hidden = signedIn;
   dashboard.hidden = !signedIn;
   signout.hidden = !signedIn;
   document.body.classList.toggle('admin-signed-in', signedIn);
+  configureDesk1Navigation();
+  document.querySelector('[data-summary-role="approved"]').hidden = staffRole === 'desk1';
+  document.querySelector('[data-summary-role="incomplete"]').hidden = staffRole !== 'desk1';
   if (signedIn) setSidebarCollapsed(localStorage.getItem('kemlan_sidebar_collapsed') === 'true');
   document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || !isAdminWorkspace || staffRole !== 'admin'; });
   const chip = document.querySelector('.staff-chip');
@@ -1087,7 +1145,7 @@ function setSignedIn(signedIn) {
   }
   document.querySelectorAll('.sidebar-nav .nav-caption').forEach(caption => {
     const captionText = caption.textContent.trim();
-    caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','APPLICATIONS','DESKS'].includes(captionText);
+    caption.hidden = signedIn && !isAdminWorkspace && !['MAIN','APPLICATIONS','DESKS','MY DESK'].includes(captionText);
   });
   const reviewProcessing = document.querySelector('#review-pending');
   const viewCompleted = document.querySelector('#show-completed');
@@ -1097,6 +1155,8 @@ function setSignedIn(signedIn) {
   if (!signedIn && notificationTimer) { window.clearInterval(notificationTimer); notificationTimer = null; }
   if (signedIn && !desk1SlaTimer) desk1SlaTimer = window.setInterval(refreshDesk1SlaStyles, 60000);
   if (!signedIn && desk1SlaTimer) { window.clearInterval(desk1SlaTimer); desk1SlaTimer = null; }
+  if (signedIn) resetInactivityTimer();
+  else clearInactivityTimers();
 }
 function dateLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium' }).format(new Date(date)); }
 function dateTimeLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date)); }
@@ -1224,6 +1284,7 @@ async function refreshTransferNotifications() {
     const query = new URLSearchParams({
       select:'id,application_id,target_role,target_user,message,created_at,read_at',
       or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
+      read_at:'is.null',
       order:'created_at.desc', limit:'30'
     });
     let response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
@@ -1251,7 +1312,7 @@ async function refreshTransferNotifications() {
       items.forEach(item => seenTransferNotificationIds.add(item.id));
     }
     transferNotifications = items;
-    const unreadItems = items.filter(item => !item.read_at);
+    const unreadItems = items;
     let unread = unreadItems.length;
     try {
       const countQuery = new URLSearchParams({
@@ -1276,7 +1337,7 @@ async function refreshTransferNotifications() {
     const list = document.querySelector('#transfer-notifications-list');
     list.replaceChildren();
     if (!unreadItems.length) {
-      const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = items.length ? 'No unread notifications.' : 'No application transfers yet.'; list.append(empty); return;
+      const empty = document.createElement('p'); empty.className = 'transfer-notifications-empty'; empty.textContent = 'No unread notifications.'; list.append(empty); return;
     }
     for (const item of unreadItems) {
       const card = document.createElement('article'); card.className = 'transfer-notification-card';
@@ -1373,6 +1434,7 @@ async function claimDeskApplication(row, button) {
   if (!row || !button) return;
   button.disabled = true;
   button.textContent = 'Claiming…';
+  let rpcError = null;
   try {
     const response = await fetch(`${URL}/rest/v1/rpc/claim_application`, {
       method:'POST',
@@ -1380,13 +1442,30 @@ async function claimDeskApplication(row, button) {
       body:JSON.stringify({p_application_id:row.id})
     });
     const result = await response.json().catch(()=>({}));
-    if (!response.ok) throw new Error(result.message || 'Could not claim this application. Refresh and try again.');
+    if (!response.ok) rpcError = result.message || 'The claim request did not finish. Checking the saved owner before allowing a retry.';
+  } catch (error) { rpcError = error.message || 'The claim request lost its connection. Checking the saved owner before allowing a retry.'; }
+  let ownership;
+  try {
+    const ownerQuery = new URLSearchParams({select:'id,assigned_to,current_desk,assigned_desk,workflow_stage,claimed_at',id:`eq.${row.id}`,limit:'1'});
+    const ownerResponse = await fetch(`${URL}/rest/v1/loan_applications?${ownerQuery}`, {cache:'no-store',headers:{apikey:KEY,Authorization:`Bearer ${accessToken}`}});
+    if (!ownerResponse.ok) throw new Error('Could not verify the saved application owner. Refresh before trying to claim it again.');
+    ownership = (await ownerResponse.json())[0];
+    if (!ownership) throw new Error('The application is no longer available in your desk queue. Refresh the dashboard.');
+  } catch (error) {
+    button.textContent = 'Claim status unverified';
+    showError(error.message || 'The claim status could not be verified. Refresh before retrying.');
+    return;
+  }
+  if (ownership.assigned_to !== currentUserId || (ownership.current_desk || ownership.assigned_desk) !== staffRole) {
+    try { await loadApplications(); } catch { /* The next manual refresh can recover the queue. */ }
+    window.alert(rpcError || 'This application was claimed by another desk employee. The queue has been refreshed.');
+    return;
+  }
+  const updated = { ...row, ...ownership };
+  try {
     await loadApplications();
     await refreshTransferNotifications();
-    const updated = applicationRows.find(item=>item.id === row.id) || row;
-    if (updated.assigned_to !== currentUserId) {
-      throw new Error('The application is not showing as claimed by your account yet. Refresh the dashboard and try claiming it again.');
-    }
+    Object.assign(updated, applicationRows.find(item=>item.id === row.id) || {});
     if (['desk1','desk2','desk3'].includes(staffRole)) {
       setAdminPage('desk',{desk:staffRole});
       if (detailsModal.open) detailsModal.close();
@@ -1394,11 +1473,7 @@ async function claimDeskApplication(row, button) {
     if (applicationStatus(updated) === 'processing' && applicationStatus(row) !== 'processing') {
       await sendAutomaticStatusEmailIfNeeded(updated.id,'processing');
     }
-  } catch (error) {
-    window.alert(error.message || 'Could not claim this application. Please retry.');
-    button.disabled = false;
-    button.textContent = 'Claim application';
-  }
+  } catch (error) { showError(`The application was claimed by your account, but its list could not reload. Use Refresh to load it. ${error.message || ''}`); }
 }
 
 async function loadApplications() {
@@ -1485,8 +1560,12 @@ async function loadApplications() {
     : applications.filter(row=>isUnassignedDeskQueueItem(row,staffRole)).length;
   document.querySelector('#total-count').textContent = String(isDeskRole ? deskActiveCount : summary.active);
   document.querySelector('#total-count').closest('.stat-card').querySelector('span').textContent = isDeskRole ? `DESK ${staffRole.slice(-1)} QUEUE` : 'ACTIVE APPLICATIONS';
-  document.querySelector('#pending-count').textContent = summary.counts.processing;
+  const desk1Rows = applications.filter(row => !row.deleted_at && (row.current_desk || row.assigned_desk || 'desk1') === 'desk1');
+  document.querySelector('#pending-count').textContent = staffRole === 'desk1'
+    ? desk1Rows.filter(row => applicationStatus(row) === 'processing').length
+    : summary.counts.processing;
   document.querySelector('#approved-count').textContent = summary.counts.approved;
+  document.querySelector('#incomplete-count').textContent = desk1Rows.filter(row => applicationStatus(row) === 'incomplete').length;
   const breakdownIds = { completed: 'completed', incomplete: 'incomplete', pending: 'processing', approved: 'approved', rejected: 'rejected', fraud: 'fraud', cancelled: 'cancelled', disbursed: 'disbursed' };
   for (const [key, status] of Object.entries(breakdownIds)) {
     const count = summary.counts[status];
@@ -1580,7 +1659,10 @@ function filterApplications() {
     const isActiveQueueView = activePage === 'dashboard';
     const matchesStatus = status === 'deleted'
       ? row.dataset.deleted === 'true'
-      : row.dataset.deleted !== 'true' && (status === 'all' || row.dataset.status === status);
+      : row.dataset.deleted !== 'true' && (status === 'all'
+        || (status === 'transferred_to_desk2'
+          ? row.dataset.workflowStage === 'desk2_review'
+          : row.dataset.status === status));
     const matchesSource = source === 'all' || row.dataset.source === source;
     const rowDesk = row.dataset.desk || row.dataset.assignedDesk;
     // The Desk 1/2/3 dashboard is the shared unclaimed team queue. A desk's
@@ -1726,13 +1808,13 @@ function setAdminPage(page, options = {}) {
 }
 
 function applicationViewTitle(options) {
+  if (options.status === 'transferred_to_desk2' || options.stage === 'desk2_review') return 'Transferred to Desk 2';
   if (options.source === 'qr') return options.status && options.status !== 'all' ? `${statusLabel(options.status)} · QR applications` : 'QR applications';
-  if (options.stage === 'desk2_review') return 'Transferred to Desk 2';
   if (options.stage === 'admin_review') return 'Desk 2 reports for Admin';
   return ({ completed: 'Completed applications', incomplete: 'Incomplete applications', processing: 'Processing', approved: 'Approved applications', rejected: 'Rejected applications', fraud: 'Fraud cases', cancelled: 'Cancelled applications', disbursed: 'Disbursed applications', deleted: 'Deleted applications' })[options.status] || 'All applications';
 }
 function applicationViewDescription(options) {
-  if (options.stage === 'desk2_review') return 'Applications Desk 1 has handed off to Desk 2 for review.';
+  if (options.status === 'transferred_to_desk2' || options.stage === 'desk2_review') return 'Applications Desk 1 has handed off to Desk 2 for review.';
   if (options.source === 'qr') return options.status && options.status !== 'all'
     ? `QR code applications with ${statusLabel(options.status).toLowerCase()} status.`
     : 'Active applications from the QR code landing page. Completed files are organized on their status pages.';
@@ -3193,6 +3275,54 @@ document.addEventListener('click', event => {
   }
 });
 
+function clearInactivityTimers() {
+  window.clearTimeout(idleWarningTimer);
+  window.clearTimeout(idleLogoutTimer);
+  idleWarningTimer = null;
+  idleLogoutTimer = null;
+  const dialog = document.querySelector('#idle-warning-dialog');
+  if (dialog?.open) dialog.close();
+}
+
+function resetInactivityTimer() {
+  clearInactivityTimers();
+  if (!accessToken || dashboard.hidden) return;
+  idleWarningTimer = window.setTimeout(() => {
+    const dialog = document.querySelector('#idle-warning-dialog');
+    if (dialog && !dialog.open) dialog.showModal();
+    idleLogoutTimer = window.setTimeout(() => { void signOutStaff(true); }, IDLE_WARNING_MS);
+  }, IDLE_TIMEOUT_MS - IDLE_WARNING_MS);
+}
+
+async function signOutStaff(idleLogout = false) {
+  clearInactivityTimers();
+  const flushes = Promise.allSettled([flushDesk1VerificationDraft(), flushDesk2AssessmentDraft()]);
+  await Promise.race([flushes, new Promise(resolve => window.setTimeout(resolve, 5000))]);
+  sessionStorage.removeItem('kemlan_admin_session');
+  sessionStorage.removeItem('kemlan_admin_refresh_token');
+  sessionStorage.removeItem('kemlan_admin_token_expiry');
+  accessToken = null; refreshToken = null; accessTokenExpiresAt = 0; staffRole = null; currentUserId = null;
+  setSignedIn(false);
+  notificationSnapshotReady = false; seenTransferNotificationIds.clear();
+  if (idleLogout) showError('You were signed out after 30 minutes without activity. Sign in again to continue.');
+}
+
+document.querySelector('#continue-session').addEventListener('click', async () => {
+  const button = document.querySelector('#continue-session');
+  button.disabled = true;
+  try {
+    await ensureFreshStaffToken(true);
+    resetInactivityTimer();
+  } catch { await signOutStaff(true); }
+  finally { button.disabled = false; }
+});
+document.querySelector('#idle-warning-dialog').addEventListener('cancel', event => event.preventDefault());
+for (const eventName of ['keydown','pointerdown','touchstart','wheel','input']) {
+  document.addEventListener(eventName, () => {
+    if (accessToken && !document.querySelector('#idle-warning-dialog').open) resetInactivityTimer();
+  }, { passive: eventName === 'touchstart' || eventName === 'wheel' });
+}
+
 function tokenExpiryFromJwt(token) {
   try {
     const encoded = token.split('.')[1].replace(/-/g,'+').replace(/_/g,'/');
@@ -3315,7 +3445,7 @@ loginForm.addEventListener('submit', async event => {
   finally { button.disabled = false; button.innerHTML = 'Sign in <span>→</span>'; }
 });
 
-signout.addEventListener('click', async () => { await flushDesk1VerificationDraft(); await flushDesk2AssessmentDraft(); sessionStorage.removeItem('kemlan_admin_session'); sessionStorage.removeItem('kemlan_admin_refresh_token'); sessionStorage.removeItem('kemlan_admin_token_expiry'); accessToken = null; refreshToken = null; accessTokenExpiresAt = 0; staffRole = null; setSignedIn(false); notificationSnapshotReady = false; seenTransferNotificationIds.clear(); });
+signout.addEventListener('click', () => { void signOutStaff(false); });
 document.querySelector('#invite-role').addEventListener('change', event => {
   const role = event.target.value;
   const email = document.querySelector('#invite-email');

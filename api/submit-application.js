@@ -31,6 +31,11 @@ function missingSchemaColumn(result) {
   return message.match(/(?:the\s+)?['\"]([a-z_]+)['\"]\s+column/i)?.[1] || null;
 }
 
+function failedConstraint(result) {
+  const message = [result?.message, result?.details, result?.hint].filter(Boolean).join(' ');
+  return message.match(/constraint\s+["']([^"']+)["']/i)?.[1] || null;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -72,7 +77,8 @@ export default async function handler(req, res) {
         status: response.status,
         code,
         category,
-        missingOptionalColumn: missingSchemaColumn(result)
+        missingOptionalColumn: missingSchemaColumn(result),
+        constraint: failedConstraint(result)
       });
       return json(res, response.status >= 500 ? 502 : response.status, { error: 'We could not save your application. Please try again, or call (876) 790-7674 for help.' });
     }
