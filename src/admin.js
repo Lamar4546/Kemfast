@@ -3307,7 +3307,7 @@ async function signOutStaff(idleLogout = false) {
   if (idleLogout) showError('You were signed out after 30 minutes without activity. Sign in again to continue.');
 }
 
-document.querySelector('#continue-session').addEventListener('click', async () => {
+document.querySelector('#continue-session')?.addEventListener('click', async () => {
   const button = document.querySelector('#continue-session');
   button.disabled = true;
   try {
@@ -3316,10 +3316,11 @@ document.querySelector('#continue-session').addEventListener('click', async () =
   } catch { await signOutStaff(true); }
   finally { button.disabled = false; }
 });
-document.querySelector('#idle-warning-dialog').addEventListener('cancel', event => event.preventDefault());
+document.querySelector('#idle-warning-dialog')?.addEventListener('cancel', event => event.preventDefault());
 for (const eventName of ['keydown','pointerdown','touchstart','wheel','input']) {
   document.addEventListener(eventName, () => {
-    if (accessToken && !document.querySelector('#idle-warning-dialog').open) resetInactivityTimer();
+    const idleDialog = document.querySelector('#idle-warning-dialog');
+    if (accessToken && !idleDialog?.open) resetInactivityTimer();
   }, { passive: eventName === 'touchstart' || eventName === 'wheel' });
 }
 
