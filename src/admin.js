@@ -1,7 +1,7 @@
 import { applicationStatus, applicationWorkflowStage, CLOSED_APPLICATION_STATUSES, shouldShowOnMainDashboard, summarizeApplications, validateStatusTransition } from './application-status.js';
 
 const URL = import.meta.env?.VITE_SUPABASE_URL;
-const KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY;
+const KEY = import.meta.env?.VITE_SUPABASE_ANON_KEY || import.meta.env?.VITE_SUPABASE_PUBLISHABLE_KEY;
 const workspace = document.body.dataset.workspace || 'admin';
 const isAdminWorkspace = workspace === 'admin';
 // If a password was ever submitted through a stale GET form or copied into a
@@ -3348,6 +3348,7 @@ async function fetchStaffSignInRequest(url, options, label, timeoutMs = 15000) {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (error) {
     if (error?.name === 'AbortError') throw new Error(`${label} timed out. Check your connection and try again.`);
+    if (error instanceof TypeError) throw new Error(`Could not reach Supabase during ${label.toLowerCase()}. Check the Supabase URL and browser connection.`);
     throw error;
   } finally { window.clearTimeout(timeout); }
 }
@@ -3426,7 +3427,8 @@ async function signInWithToken(tokenOrSession) {
   }
   catch (error) {
     sessionStorage.removeItem('kemlan_admin_session'); sessionStorage.removeItem('kemlan_admin_refresh_token'); sessionStorage.removeItem('kemlan_admin_token_expiry');
-    accessToken = null; refreshToken = null; accessTokenExpiresAt = 0; setSignedIn(false); showError(error.message);
+    accessToken = null; refreshToken = null; accessTokenExpiresAt = 0; staffRole = null; staffLane = null; currentUserId = null;
+    setSignedIn(false); showError(error.message || 'Could not sign in. Check your staff email and password.');
   }
 }
 
@@ -3437,9 +3439,9 @@ loginForm.addEventListener('submit', async event => {
   const button = loginForm.querySelector('button'); button.disabled = true; button.textContent = 'Signing in…';
   const form = new FormData(loginForm);
   try {
-    const response = await fetchStaffSignInRequest(`${URL}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: form.get('email'), password: form.get('password') }) }, 'Sign-in request');
+    const response = await fetchStaffSignInRequest(`${URL}/auth/v1/token?grant_type=password`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email: String(form.get('email') || '').trim(), password: form.get('password') }) }, 'Sign-in request');
     const session = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(session.msg || session.message || 'Sign in failed. Check your email and password.');
+    if (!response.ok) throw new Error(session.msg || session.message || session.error_description || session.error || 'Sign in failed. Check your staff email and password.');
     await signInWithToken(session);
   } catch (error) { showError(error.message); }
   finally { button.disabled = false; button.innerHTML = 'Sign in <span>→</span>'; }
