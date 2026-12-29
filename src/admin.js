@@ -2165,12 +2165,18 @@ async function archiveReportPdf(title, row, sections) {
   pdf.setTitle(title); pdf.setAuthor('KemLan Financing Limited');
   const navy = rgb(0.08, 0.21, 0.28), teal = rgb(0.02, 0.48, 0.51), muted = rgb(0.32, 0.42, 0.47);
   const pages = []; let page, y;
+  const applicant = [row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ') || 'Applicant name not recorded';
+  const reference = String(row.id || '').slice(0,8).toUpperCase() || 'Not recorded';
   const clean = (value, font) => Array.from(String(value ?? '').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[\u2013\u2014]/g, '-').replace(/\u2192/g, ' > ').replace(/\u00a0/g, ' ')).map(char => {
     try { font.encodeText(char); return char; } catch { return '?'; }
   }).join('');
   const newPage = () => {
-    page = pdf.addPage([595, 842]); pages.push(page); y = 795;
-    page.drawRectangle({x:40,y:812,width:515,height:4,color:teal});
+    page = pdf.addPage([612, 792]); pages.push(page); y = 727;
+    page.drawRectangle({x:40,y:758,width:532,height:4,color:teal});
+    page.drawText('KEMLAN FINANCING LIMITED',{x:40,y:771,size:8,font:bold,color:muted});
+    page.drawText(title,{x:40,y:737,size:17,font:bold,color:teal});
+    page.drawText(applicant,{x:40,y:710,size:10,font:bold,color:navy});
+    page.drawText(`Application ${reference}  |  Submitted ${dateTimeLabel(row.created_at)}`,{x:40,y:694,size:8,font:regular,color:muted});
   };
   const line = (value, {font = regular, size = 10, color = navy, indent = 0} = {}) => {
     const text = clean(value,font); const width = 515 - indent;
@@ -2194,10 +2200,19 @@ async function archiveReportPdf(title, row, sections) {
       emit();
     }
   };
-  const label = key => key.replace(/_/g,' ').replace(/\b\w/g, char => char.toUpperCase());
+  const label = key => key.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').replace(/\b\w/g, char => char.toUpperCase());
   const writeValue = (value, depth = 0) => {
     const indent = Math.min(depth * 12, 72);
     if (value === null || value === undefined || value === '') { line('Not recorded',{indent,color:muted}); return; }
+    if (typeof value === 'string') {
+      const trimmed = value.trim();
+      if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
+        try { const parsed = JSON.parse(trimmed); if (parsed && typeof parsed === 'object') { writeValue(parsed,depth); return; } } catch {}
+      }
+      if (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})/.test(trimmed) && !Number.isNaN(Date.parse(trimmed))) {
+        line(dateTimeLabel(trimmed),{indent}); return;
+      }
+    }
     if (Array.isArray(value)) {
       if (!value.length) line('None recorded',{indent,color:muted});
       else for (const [index,item] of value.entries()) {
@@ -2214,17 +2229,15 @@ async function archiveReportPdf(title, row, sections) {
     } else line(typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value,{indent});
   };
   newPage();
-  line(title,{font:bold,size:19,color:teal});
-  line(`${[row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ')} | Application ${String(row.id || '').slice(0,8).toUpperCase()}`,{font:bold,size:11});
-  line(`Submitted ${dateTimeLabel(row.created_at)} | Generated ${dateTimeLabel(new Date().toISOString())}`,{color:muted});
-  y -= 14;
+  line(`Generated ${dateTimeLabel(new Date().toISOString())}`,{size:8,color:muted});
+  y -= 8;
   for (const section of sections) {
     if (y < 110) newPage();
     line(section.title,{font:bold,size:13,color:teal}); y -= 4;
     writeValue(section.data); y -= 12;
   }
   for (const [index,p] of pages.entries()) {
-    p.drawText(`Confidential - KemLan Financing | ${index+1} / ${pages.length}`,{x:40,y:30,size:8,font:regular,color:muted});
+    p.drawText(`Confidential - KemLan Financing  |  ${index+1} / ${pages.length}`,{x:40,y:26,size:8,font:regular,color:muted});
   }
   return pdf.save();
 }
@@ -3598,6 +3611,15 @@ document.querySelector('#application-search').addEventListener('input', filterAp
 document.querySelector('#status-filter').addEventListener('change', filterApplications);
 document.querySelector('#source-filter').addEventListener('change', filterApplications);
 document.querySelector('#filter-applications').addEventListener('click', filterApplications);
+const filtersPanel = document.querySelector('#application-filters');
+const filtersToggle = document.querySelector('#toggle-application-filters');
+filtersToggle?.addEventListener('click', () => {
+  const open = filtersPanel?.hidden === true;
+  if (filtersPanel) filtersPanel.hidden = !open;
+  filtersToggle.setAttribute('aria-expanded', String(open));
+  filtersToggle.textContent = open ? '⌕ Hide search & filters' : '⌕ Search & filters';
+  if (open) document.querySelector('#application-search')?.focus();
+});
 document.querySelector('#clear-filters').addEventListener('click', () => {
   document.querySelector('#application-search').value = '';
   document.querySelector('#status-filter').value = activePage === 'applications' ? document.querySelector('.sidebar-nav [data-page="applications"].active')?.dataset.status || 'all' : 'all';

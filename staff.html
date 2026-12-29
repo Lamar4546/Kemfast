@@ -89,13 +89,14 @@
             <div class="stats">
               <div class="stat-card"><span>ALL APPLICATIONS</span><strong id="total-count">—</strong><i class="stat-icon">▤</i></div>
               <div class="stat-card"><span>PROCESSING</span><strong id="pending-count">—</strong><i class="stat-icon stat-icon-teal">◷</i></div>
-              <div class="stat-card"><span>APPROVED</span><strong id="approved-count">—</strong><i class="stat-icon stat-icon-green">✓</i></div>
+              <div class="stat-card" data-summary-role="approved"><span>APPROVED</span><strong id="approved-count">—</strong><i class="stat-icon stat-icon-green">✓</i></div>
+              <div class="stat-card" data-summary-role="incomplete" hidden><span>INCOMPLETE</span><strong id="incomplete-count">—</strong><i class="stat-icon stat-icon-amber">!</i></div>
             </div>
             <div class="applications-layout">
               <div class="applications-column">
                 <div class="table-card">
-                  <div class="applications-heading"><div><div id="application-page-eyebrow" class="eyebrow dark-eyebrow">APPLICATIONS</div><h2 id="application-page-title">Recent applications</h2><p id="application-page-description">Review a submission, update its status, or print it to PDF.</p></div><button id="refresh" class="refresh-button" type="button">↻ &nbsp; Refresh</button></div>
-                  <div class="application-filters" aria-label="Filter applications">
+                  <div class="applications-heading"><div><div id="application-page-eyebrow" class="eyebrow dark-eyebrow">APPLICATIONS</div><h2 id="application-page-title">Recent applications</h2><p id="application-page-description">Review a submission, update its status, or print it to PDF.</p></div><div class="application-heading-actions"><button id="toggle-application-filters" class="button button-outline filters-toggle" type="button" aria-expanded="false" aria-controls="application-filters">⌕ Search &amp; filters</button><button id="refresh" class="refresh-button" type="button">↻ &nbsp; Refresh</button></div></div>
+                  <div id="application-filters" class="application-filters" aria-label="Filter applications" hidden>
                     <label class="search-field"><span>Search</span><input id="application-search" type="search" placeholder="Name, email, phone…" /></label>
                     <label class="filter-field"><span>Status</span><select id="status-filter"><option value="all">All statuses</option><option value="incomplete">Incomplete</option><option value="completed">Completed</option><option value="processing">Processing</option><option value="approved">Approved</option><option value="rejected">Rejected</option><option value="fraud">Fraud</option><option value="cancelled">Cancelled</option></select></label>
                     <label class="filter-field"><span>Source</span><select id="source-filter"><option value="all">All sources</option><option value="qr">QR code</option><option value="website">Website / direct</option><option value="unknown">Not recorded</option></select></label>
