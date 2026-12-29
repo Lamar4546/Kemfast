@@ -1680,10 +1680,12 @@ function filterApplications() {
       ? !row.dataset.deleted && !CLOSED_APPLICATION_STATUSES.has(row.dataset.status) && rowDesk === activeDesk
       : row.dataset.assignedTo === currentUserId);
     const stageByRole = {desk1:'desk1_intake',desk2:'desk2_review'};
+    const desk1StatusView = staffRole === 'desk1' && activePage === 'applications' && ['incomplete','processing'].includes(status);
+    const matchesDesk1StatusView = !desk1StatusView || (rowDesk === 'desk1' && row.dataset.workflowStage === 'desk1_intake');
     const matchesStaffQueue = activePage !== 'dashboard' || staffRole === 'admin' || !['desk1','desk2'].includes(staffRole) || (row.dataset.desk === staffRole && row.dataset.workflowStage === stageByRole[staffRole] && row.dataset.assignedTo === '');
     const matchesStage = !activeStage || row.dataset.workflowStage === activeStage;
     const matchesDate = (!fromDate || row.dataset.submitted >= fromDate) && (!toDate || row.dataset.submitted <= toDate);
-    row.hidden = !((!isActiveQueueView || shouldShowOnMainDashboard({ status: row.dataset.status, deleted_at: row.dataset.deleted === 'true' })) && matchesStaffQueue && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesStage && matchesDate);
+    row.hidden = !((!isActiveQueueView || shouldShowOnMainDashboard({ status: row.dataset.status, deleted_at: row.dataset.deleted === 'true' })) && matchesStaffQueue && matchesQuery && matchesStatus && matchesSource && matchesDesk && matchesDesk1StatusView && matchesStage && matchesDate);
     if (!row.hidden) matching.push(row);
   }
   const pageCount = Math.max(1, Math.ceil(matching.length / PAGE_SIZE));
