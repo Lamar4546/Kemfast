@@ -1156,7 +1156,13 @@ function setSignedIn(signedIn) {
   if (signedIn && !desk1SlaTimer) desk1SlaTimer = window.setInterval(refreshDesk1SlaStyles, 60000);
   if (!signedIn && desk1SlaTimer) { window.clearInterval(desk1SlaTimer); desk1SlaTimer = null; }
   if (signedIn) resetInactivityTimer();
-  else clearInactivityTimers();
+  else {
+    clearInactivityTimers();
+    transferUnreadCount = 0;
+    const badge = document.querySelector('#transfer-notifications-count');
+    if (badge) { badge.textContent = '0'; badge.hidden = true; }
+    document.querySelector('#transfer-notifications-toggle')?.setAttribute('aria-label', 'Desk transfer notifications');
+  }
 }
 function dateLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium' }).format(new Date(date)); }
 function dateTimeLabel(date) { return new Intl.DateTimeFormat('en-JM', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(date)); }
@@ -1285,7 +1291,7 @@ async function refreshTransferNotifications() {
       select:'id,application_id,target_role,target_user,message,created_at,read_at',
       or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
       read_at:'is.null',
-      order:'created_at.desc', limit:'30'
+      order:'created_at.desc', limit:'1000'
     });
     let response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     if (response.status === 401 && refreshToken) {
@@ -1293,6 +1299,11 @@ async function refreshTransferNotifications() {
       response = await fetch(`${URL}/rest/v1/application_notifications?${query}`, { cache:'no-store',headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}` } });
     }
     if (!response.ok) {
+      transferUnreadCount = 0;
+      const badge = document.querySelector('#transfer-notifications-count');
+      badge.textContent = '0';
+      badge.hidden = true;
+      document.querySelector('#transfer-notifications-toggle')?.setAttribute('aria-label', 'No unread desk notifications');
       const list = document.querySelector('#transfer-notifications-list');
       const message = document.createElement('p'); message.className = 'transfer-notifications-empty';
       message.textContent = response.status === 401
@@ -1312,23 +1323,8 @@ async function refreshTransferNotifications() {
       items.forEach(item => seenTransferNotificationIds.add(item.id));
     }
     transferNotifications = items;
-    const unreadItems = items;
-    let unread = unreadItems.length;
-    try {
-      const countQuery = new URLSearchParams({
-        select:'id',
-        or:`(target_role.eq.${staffRole},target_user.eq.${currentUserId})`,
-        read_at:'is.null',
-        limit:'1'
-      });
-      const countResponse = await fetch(`${URL}/rest/v1/application_notifications?${countQuery}`, {
-        cache:'no-store',
-        headers:{ apikey:KEY, Authorization:`Bearer ${accessToken}`, Prefer:'count=exact' }
-      });
-      const range = countResponse.headers.get('content-range') || '';
-      const match = countResponse.ok && range.match(/\/(\d+)$/);
-      if (match) unread = Number(match[1]);
-    } catch { /* Fall back to the loaded notification page if exact count is unavailable. */ }
+    const unreadItems = items.filter(item => !item.read_at);
+    const unread = unreadItems.length;
     transferUnreadCount = unread;
     const badge = document.querySelector('#transfer-notifications-count');
     badge.textContent = String(unread);
@@ -1394,6 +1390,10 @@ async function refreshTransferNotifications() {
       list.append(card);
     }
   } catch (error) {
+    transferUnreadCount = 0;
+    const badge = document.querySelector('#transfer-notifications-count');
+    if (badge) { badge.textContent = '0'; badge.hidden = true; }
+    document.querySelector('#transfer-notifications-toggle')?.setAttribute('aria-label', 'No unread desk notifications');
     const list = document.querySelector('#transfer-notifications-list');
     if (list) { const message = document.createElement('p'); message.className = 'transfer-notifications-empty'; message.textContent = error.message || 'Notifications could not be reached. Check your connection and refresh.'; list.replaceChildren(message); }
     console.warn('Notification refresh failed:',error);

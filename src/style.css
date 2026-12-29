@@ -151,3 +151,4 @@ footer>span,footer>a:not(.footer-logo){
 [hidden]{display:none!important}
 #next-button[hidden]{display:none!important}
 [aria-invalid="true"]{border-color:#c94442!important;box-shadow:0 0 0 3px #c944421c!important}
+:is(.field) > .field-hint{display:block;margin:0;color:#6e8389;font-size:12px;line-height:1.4}

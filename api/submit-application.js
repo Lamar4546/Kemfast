@@ -36,6 +36,29 @@ function failedConstraint(result) {
   return message.match(/constraint\s+["']([^"']+)["']/i)?.[1] || null;
 }
 
+function validateNumericFields(application) {
+  if (!/^(?:\d{9}|\d{3}-\d{3}-\d{3})$/.test(String(application.trn || '').trim())) {
+    return 'Enter the 9 digit TRN using numbers only.';
+  }
+  for (const [field, label] of [
+    ['phone', 'Mobile number'], ['other_phone', 'Other phone'], ['company_phone', 'Company phone'],
+    ['supervisor_phone', 'Supervisor phone'], ['family_ref_phone', 'Family reference phone'], ['other_ref_phone', 'Non-family reference phone']
+  ]) {
+    const value = String(application[field] || '').trim();
+    if (!value && field === 'other_phone') continue;
+    if (!/^[0-9+() -]+$/.test(value) || value.replace(/\D/g, '').length < 7 || value.replace(/\D/g, '').length > 15) {
+      return `${label} must contain 7 to 15 digits and no letters.`;
+    }
+  }
+  for (const [field, label, minimum] of [['net_pay', 'Net pay', 0], ['loan_amount', 'Amount requested', 1]]) {
+    const amount = Number(application[field]);
+    if (!Number.isFinite(amount) || amount < minimum || amount > 9999999999.99 || !/^\d+(?:\.\d{1,2})?$/.test(String(application[field] ?? ''))) {
+      return `${label} must be a valid number with up to two decimal places.`;
+    }
+  }
+  return null;
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -49,6 +72,8 @@ export default async function handler(req, res) {
   if (!application || typeof application !== 'object' || Array.isArray(application) || typeof application.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(application.id)) {
     return json(res, 400, { error: 'The application details could not be read. Please refresh the page and try again.' });
   }
+  const numericError = validateNumericFields(application);
+  if (numericError) return json(res, 400, { error: numericError });
 
   try {
     let retryApplication = { ...application };

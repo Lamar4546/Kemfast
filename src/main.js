@@ -84,6 +84,34 @@ function restorePublicDraft() {
 FORM.addEventListener('input', savePublicDraft);
 FORM.addEventListener('change', savePublicDraft);
 
+function sanitizePublicNumberInput(input) {
+  if (input.name === 'net_pay' || input.name === 'loan_amount') {
+    let value = input.value.replace(/[^0-9.]/g, '');
+    if (value.startsWith('.')) value = `0${value}`;
+    const decimalAt = value.indexOf('.');
+    if (decimalAt >= 0) value = `${value.slice(0, decimalAt)}.${value.slice(decimalAt + 1).replace(/\./g, '').slice(0, 2)}`;
+    input.value = value;
+    input.setCustomValidity('');
+    return;
+  }
+  if (['phone','other_phone','company_phone','supervisor_phone','family_ref_phone','other_ref_phone'].includes(input.name)) {
+    input.value = input.value.replace(/[^0-9+() -]/g, '').replace(/(?!^)[+]/g, '').slice(0, 24);
+    const digits = input.value.replace(/\D/g, '').length;
+    input.setCustomValidity(input.value.trim() && (digits < 7 || digits > 15) ? 'Enter a phone number with 7 to 15 digits.' : '');
+    return;
+  }
+  if (input.name === 'trn') {
+    const digits = input.value.replace(/\D/g, '').slice(0, 9);
+    input.value = digits.replace(/(\d{3})(?=\d)/g, '$1-');
+    input.setCustomValidity('');
+  }
+}
+
+FORM.addEventListener('input', event => {
+  if (!(event.target instanceof HTMLInputElement)) return;
+  sanitizePublicNumberInput(event.target);
+});
+
 function updateStep() {
   STEPS.forEach((step, i) => step.classList.toggle('active', i === currentStep));
   const count = String(currentStep + 1).padStart(2, '0');
@@ -115,6 +143,19 @@ function validateStep() {
         input.reportValidity();
       }, 250);
       return false;
+    }
+    if (['net_pay','loan_amount'].includes(input.name)) {
+      const amount = Number(input.value);
+      const minimum = input.name === 'loan_amount' ? 1 : 0;
+      if (!Number.isFinite(amount) || amount < minimum || amount > 9999999999.99) {
+        input.setCustomValidity(input.name === 'loan_amount' ? 'Enter an amount greater than zero.' : 'Enter a valid pay amount.');
+        input.setAttribute('aria-invalid', 'true');
+        ERROR.textContent = input.validationMessage;
+        ERROR.hidden = false;
+        input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        input.focus({ preventScroll: true });
+        return false;
+      }
     }
   }
   return true;
@@ -279,14 +320,12 @@ document.querySelector('#new-application').addEventListener('click', () => {
 });
 
 const trn = FORM.elements.trn;
-trn.addEventListener('input', () => {
-  const digits = trn.value.replace(/\D/g, '').slice(0, 9);
-  trn.value = digits.replace(/(\d{3})(?=\d)/g, '$1-');
-});
+trn.addEventListener('input', () => sanitizePublicNumberInput(trn));
 const dob = FORM.elements.date_of_birth;
 const adultCutoff = new Date(); adultCutoff.setFullYear(adultCutoff.getFullYear() - 18);
 dob.max = adultCutoff.toISOString().slice(0, 10);
 restorePublicDraft();
+FORM.querySelectorAll('input').forEach(sanitizePublicNumberInput);
 updateStep();
 
 const offer = document.querySelector('#qr-offer');

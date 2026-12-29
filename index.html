@@ -48,10 +48,10 @@
                 <label class="field"><span>Middle name <small>Optional</small></span><input name="middle_name" autocomplete="additional-name" /></label>
                 <label class="field"><span>Last name <b>*</b></span><input name="last_name" required autocomplete="family-name" /></label>
                 <label class="field"><span>Date of birth <b>*</b></span><input name="date_of_birth" type="date" required /></label>
-                <label class="field"><span>TRN <b>*</b></span><input name="trn" required inputmode="numeric" maxlength="11" placeholder="000-000-000" /></label>
+                <label class="field"><span>TRN <b>*</b></span><input name="trn" required inputmode="numeric" maxlength="11" pattern="[0-9]{3}-?[0-9]{3}-?[0-9]{3}" title="Enter the 9 digit TRN." placeholder="000-000-000" /></label>
                 <label class="field"><span>ID type <b>*</b></span><select name="id_type" required><option value="">Select ID type</option><option>Passport</option><option>Driver’s licence</option><option>Voter’s ID</option><option>Other government ID</option></select></label>
-                <label class="field"><span>Mobile number <b>*</b></span><input name="phone" type="tel" required autocomplete="tel" placeholder="(876) 555-0123" /></label>
-                <label class="field"><span>Other phone <small>Optional</small></span><input name="other_phone" type="tel" /></label>
+                <label class="field"><span>Mobile number <b>*</b></span><input name="phone" type="tel" required autocomplete="tel" inputmode="tel" maxlength="24" placeholder="(876) 555-0123" /></label>
+                <label class="field"><span>Other phone <small>Optional</small></span><input name="other_phone" type="tel" inputmode="tel" maxlength="24" /></label>
                 <label class="field field-wide"><span>Email address <b>*</b></span><input name="email" type="email" required autocomplete="email" placeholder="you@example.com" /></label>
               </div>
               <div class="section-heading section-spaced"><span>02</span><div><strong>Where you live</strong><small>Your current home address</small></div></div>
@@ -73,15 +73,15 @@
                 <label class="field"><span>Job title / occupation <b>*</b></span><input name="job_title" required /></label>
                 <label class="field"><span>Branch / department <small>Optional</small></span><input name="branch_department" /></label>
                 <label class="field field-wide"><span>Company / work address <b>*</b></span><input name="company_address" required /></label>
-                <label class="field"><span>Company phone <b>*</b></span><input name="company_phone" type="tel" required /></label>
+                <label class="field"><span>Company phone <b>*</b></span><input name="company_phone" type="tel" inputmode="tel" maxlength="24" required /></label>
                 <label class="field"><span>Supervisor / manager name <b>*</b></span><input name="supervisor_name" required /></label>
-                <label class="field"><span>Supervisor phone <b>*</b></span><input name="supervisor_phone" type="tel" required /></label>
+                <label class="field"><span>Supervisor phone <b>*</b></span><input name="supervisor_phone" type="tel" inputmode="tel" maxlength="24" required /></label>
                 <fieldset class="field field-wide choice-field"><legend>Does your employer allow salary deduction? <b>*</b></legend><label><input type="radio" name="salary_deduction_allowed" value="Yes" required /> Yes</label><label><input type="radio" name="salary_deduction_allowed" value="No" /> No</label></fieldset>
               </div>
               <div class="section-heading section-spaced"><span>04</span><div><strong>Pay details</strong><small>Take-home pay after deductions</small></div></div>
               <div class="field-grid">
                 <label class="field"><span>Pay frequency <b>*</b></span><select name="pay_frequency" required><option value="">Select one</option><option>Weekly</option><option>Fortnightly</option><option>Monthly</option><option>Other</option></select></label>
-                <label class="field"><span>Net pay per pay period <b>*</b></span><div class="public-currency-field"><span>JMD $</span><input name="net_pay" type="number" min="0" required inputmode="decimal" /></div></label>
+                <label class="field"><span>Net pay per pay period <b>*</b></span><div class="public-currency-field"><span>JMD $</span><input name="net_pay" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" maxlength="15" required /></div><small class="field-hint">Numbers only; up to two decimal places.</small></label>
                 <label class="field"><span>Next pay date <b>*</b></span><input name="next_pay_date" type="date" required /></label>
                 <fieldset class="field field-wide choice-field"><legend>Do you have additional income? <b>*</b></legend><label><input type="radio" name="has_additional_income" value="Yes" required /> Yes</label><label><input type="radio" name="has_additional_income" value="No" /> No</label></fieldset>
               </div>
@@ -89,7 +89,7 @@
             <div class="form-step" data-step="2">
               <div class="section-heading"><span>05</span><div><strong>Loan request</strong><small>What would you like help with?</small></div></div>
               <div class="field-grid">
-                <label class="field"><span>Amount requested <b>*</b></span><div class="public-currency-field"><span>JMD $</span><input name="loan_amount" type="number" min="1" required inputmode="decimal" /></div></label>
+                <label class="field"><span>Amount requested <b>*</b></span><div class="public-currency-field"><span>JMD $</span><input name="loan_amount" type="text" inputmode="decimal" pattern="[0-9]+([.][0-9]{1,2})?" maxlength="15" required /></div><small class="field-hint">Numbers only; up to two decimal places.</small></label>
                 <label class="field"><span>Preferred term <b>*</b></span><select name="loan_term" required><option value="">Select term</option><option>1 month</option><option>2–3 months</option><option>4–6 months</option><option>7–9 months</option><option>Discuss with me</option></select></label>
                 <label class="field"><span>Loan purpose <b>*</b></span><select name="loan_purpose" required><option value="">Select purpose</option><option>Personal or family needs</option><option>Medical / emergency</option><option>Education</option><option>Home improvement</option><option>Debt consolidation</option><option>Business</option><option>Other</option></select></label>
                 <label class="field"><span>Repayment / security route <b>*</b></span><select name="repayment_route" required><option value="">Select one</option><option>Salary deduction</option><option>Bank transfer</option><option>Collateral</option><option>Discuss with me</option></select></label>
@@ -101,10 +101,10 @@
             <div class="form-step" data-step="3">
               <div class="section-heading"><span>07</span><div><strong>References</strong><small>One family member and one non-family reference</small></div></div>
               <div class="reference-block"><div class="reference-title">FAMILY REFERENCE</div><div class="field-grid">
-                <label class="field"><span>Full name <b>*</b></span><input name="family_ref_name" required /></label><label class="field"><span>Phone number <b>*</b></span><input name="family_ref_phone" type="tel" required /></label><label class="field"><span>Relationship <b>*</b></span><input name="family_ref_relationship" required /></label><label class="field"><span>Address / community <b>*</b></span><input name="family_ref_address" required /></label>
+                <label class="field"><span>Full name <b>*</b></span><input name="family_ref_name" required /></label><label class="field"><span>Phone number <b>*</b></span><input name="family_ref_phone" type="tel" inputmode="tel" maxlength="24" required /></label><label class="field"><span>Relationship <b>*</b></span><input name="family_ref_relationship" required /></label><label class="field"><span>Address / community <b>*</b></span><input name="family_ref_address" required /></label>
               </div></div>
               <div class="reference-block"><div class="reference-title">NON-FAMILY REFERENCE</div><div class="field-grid">
-                <label class="field"><span>Full name <b>*</b></span><input name="other_ref_name" required /></label><label class="field"><span>Phone number <b>*</b></span><input name="other_ref_phone" type="tel" required /></label><label class="field"><span>Relationship <b>*</b></span><input name="other_ref_relationship" required /></label><label class="field"><span>Address / community <b>*</b></span><input name="other_ref_address" required /></label>
+                <label class="field"><span>Full name <b>*</b></span><input name="other_ref_name" required /></label><label class="field"><span>Phone number <b>*</b></span><input name="other_ref_phone" type="tel" inputmode="tel" maxlength="24" required /></label><label class="field"><span>Relationship <b>*</b></span><input name="other_ref_relationship" required /></label><label class="field"><span>Address / community <b>*</b></span><input name="other_ref_address" required /></label>
               </div></div>
               <div class="section-heading section-spaced"><span>08</span><div><strong>Checklist of documents to submit</strong><small>Tick the documents you already have ready</small></div></div>
               <div class="document-grid">
