@@ -2181,6 +2181,8 @@ async function archiveReportPdf(title, row, sections) {
   const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
   pdf.setTitle(title); pdf.setAuthor('KemLan Financing Limited');
   const navy = rgb(0.08, 0.21, 0.28), teal = rgb(0.02, 0.48, 0.51), muted = rgb(0.32, 0.42, 0.47);
+  const pale = rgb(0.94, 0.97, 0.98), border = rgb(0.82, 0.87, 0.89);
+  const contentWidth = 528;
   const pages = []; let page, y;
   const applicant = [row.first_name,row.middle_name,row.last_name].filter(Boolean).join(' ') || 'Applicant name not recorded';
   const reference = String(row.id || '').slice(0,8).toUpperCase() || 'Not recorded';
@@ -2188,73 +2190,128 @@ async function archiveReportPdf(title, row, sections) {
     try { font.encodeText(char); return char; } catch { return '?'; }
   }).join('');
   const newPage = () => {
-    page = pdf.addPage([612, 792]); pages.push(page); y = 727;
-    page.drawRectangle({x:40,y:758,width:532,height:4,color:teal});
-    page.drawText('KEMLAN FINANCING LIMITED',{x:40,y:771,size:8,font:bold,color:muted});
-    page.drawText(title,{x:40,y:737,size:17,font:bold,color:teal});
-    page.drawText(applicant,{x:40,y:710,size:10,font:bold,color:navy});
-    page.drawText(`Application ${reference}  |  Submitted ${dateTimeLabel(row.created_at)}`,{x:40,y:694,size:8,font:regular,color:muted});
-  };
-  const line = (value, {font = regular, size = 10, color = navy, indent = 0} = {}) => {
-    const text = clean(value,font); const width = 515 - indent;
-    const paragraphs = text.split(/\r?\n/);
-    for (const paragraph of paragraphs) {
-      let current = '';
-      const emit = () => {
-        if (y < 55) newPage();
-        if (current) page.drawText(current,{x:40+indent,y,size,font,color});
-        y -= size + 5; current = '';
-      };
-      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
-        const candidate = current ? `${current} ${word}` : word;
-        if (font.widthOfTextAtSize(candidate,size) <= width) { current = candidate; continue; }
-        if (current) emit();
-        for (const char of word) {
-          if (current && font.widthOfTextAtSize(current + char,size) > width) emit();
-          current += char;
-        }
-      }
-      emit();
-    }
+    page = pdf.addPage([612, 792]); pages.push(page);
+    page.drawText('KEMLAN FINANCING LIMITED',{x:42,y:758,size:8,font:bold,color:muted});
+    page.drawRectangle({x:42,y:747,width:528,height:4,color:teal});
+    page.drawText(clean(title,bold),{x:42,y:718,size:17,font:bold,color:teal});
+    page.drawText(clean(applicant,bold),{x:42,y:697,size:10,font:bold,color:navy});
+    page.drawText(clean(`Application ${reference}  |  Submitted ${dateTimeLabel(row.created_at)}`,regular),{x:42,y:682,size:8,font:regular,color:muted});
+    page.drawText(clean(`Generated ${dateTimeLabel(new Date().toISOString())}`,regular),{x:42,y:668,size:8,font:regular,color:muted});
+    page.drawLine({start:{x:42,y:657},end:{x:570,y:657},thickness:0.7,color:border});
+    y = 642;
   };
   const label = key => key.replace(/([a-z0-9])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').replace(/\b\w/g, char => char.toUpperCase());
-  const writeValue = (value, depth = 0) => {
-    const indent = Math.min(depth * 12, 72);
-    if (value === null || value === undefined || value === '') { line('Not recorded',{indent,color:muted}); return; }
+  const primitive = value => {
+    if (value === null || value === undefined || value === '') return 'Not recorded';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
     if (typeof value === 'string') {
       const trimmed = value.trim();
       if ((trimmed.startsWith('{') && trimmed.endsWith('}')) || (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-        try { const parsed = JSON.parse(trimmed); if (parsed && typeof parsed === 'object') { writeValue(parsed,depth); return; } } catch {}
+        try { const parsed = JSON.parse(trimmed); if (parsed && typeof parsed === 'object') return parsed; } catch {}
       }
-      if (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})/.test(trimmed) && !Number.isNaN(Date.parse(trimmed))) {
-        line(dateTimeLabel(trimmed),{indent}); return;
-      }
+      if (/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})/.test(trimmed) && !Number.isNaN(Date.parse(trimmed))) return dateTimeLabel(trimmed);
+      return trimmed;
     }
-    if (Array.isArray(value)) {
-      if (!value.length) line('None recorded',{indent,color:muted});
-      else for (const [index,item] of value.entries()) {
-        if (typeof item === 'object' && item !== null) { line(`Item ${index + 1}`,{font:bold,indent,color:teal}); writeValue(item,depth+1); }
-        else line(`- ${typeof item === 'boolean' ? (item ? 'Yes' : 'No') : item}`,{indent});
+    if (Array.isArray(value)) return value.map(item => typeof item === 'object' && item !== null ? JSON.stringify(item) : (typeof item === 'boolean' ? (item ? 'Yes' : 'No') : String(item))).join('\n');
+    if (typeof value === 'object') return value;
+    return String(value);
+  };
+  const flatten = (value, key, output, depth = 0) => {
+    value = primitive(value);
+    if (value && typeof value === 'object' && depth < 5) {
+      const entries = Array.isArray(value) ? value.map((item,index) => [`Item ${index + 1}`,item]) : Object.entries(value).filter(([name]) => !name.startsWith('_'));
+      if (!entries.length) output.push({label:key,value:'None recorded'});
+      for (const [name,item] of entries) flatten(item,Array.isArray(value) ? `${key} - ${name}` : (key ? `${key} - ${label(name)}` : label(name)),output,depth+1);
+      return;
+    }
+    output.push({label:key || 'Details',value:String(value)});
+  };
+  const wrap = (value,font,size,width) => {
+    const result = [];
+    for (const paragraph of clean(value,font).split(/\r?\n/)) {
+      let current = '';
+      for (const word of paragraph.split(/\s+/).filter(Boolean)) {
+        const candidate = current ? `${current} ${word}` : word;
+        if (font.widthOfTextAtSize(candidate,size) <= width) current = candidate;
+        else {
+          if (current) result.push(current);
+          current = '';
+          for (const char of word) {
+            if (current && font.widthOfTextAtSize(current + char,size) > width) { result.push(current); current = ''; }
+            current += char;
+          }
+        }
       }
-    } else if (typeof value === 'object') {
-      const fields = Object.entries(value).filter(([key]) => !key.startsWith('_'));
-      if (!fields.length) line('No report details recorded',{indent,color:muted});
-      for (const [key,item] of fields) {
-        line(label(key),{font:bold,indent,color:muted});
-        writeValue(item,depth+1); y -= 3;
+      result.push(current);
+    }
+    return result.length ? result : [''];
+  };
+  const boxHeight = (item,width) => 12 + wrap(item.label,bold,7,width-20).length * 9 + 5 + wrap(item.value,regular,9,width-20).length * 11 + 9;
+  const drawBox = (item,x,top,width,height) => {
+    page.drawRectangle({x,y:top-height,width,height,color:pale,borderColor:border,borderWidth:0.6});
+    let textY = top - 14;
+    for (const part of wrap(item.label,bold,7,width-20)) { page.drawText(part,{x:x+10,y:textY,size:7,font:bold,color:muted}); textY -= 9; }
+    textY -= 2;
+    for (const part of wrap(item.value,regular,9,width-20)) { page.drawText(part,{x:x+10,y:textY,size:9,font:regular,color:navy}); textY -= 11; }
+  };
+  const drawLongField = item => {
+    const width = 528, lines = wrap(item.value,regular,9,width-20);
+    const labelLines = wrap(item.label,bold,7,width-20);
+    const linesPerPage = 43;
+    let offset = 0;
+    while (offset < lines.length) {
+      const labelHeight = labelLines.length * 9;
+      let room = Math.floor((y - 48 - 28 - labelHeight) / 11);
+      if (room < 1) { newPage(); room = Math.floor((y - 48 - 28 - labelHeight) / 11); }
+      const take = Math.min(room,linesPerPage,lines.length-offset);
+      const height = 17 + labelHeight + take * 11;
+      page.drawRectangle({x:42,y:y-height,width,height,color:pale,borderColor:border,borderWidth:0.6});
+      let textY = y - 13;
+      for (const part of labelLines) { page.drawText(part,{x:52,y:textY,size:7,font:bold,color:muted}); textY -= 9; }
+      textY -= 2;
+      for (const part of lines.slice(offset,offset+take)) { page.drawText(part,{x:52,y:textY,size:9,font:regular,color:navy}); textY -= 11; }
+      y -= height + 7; offset += take;
+      if (offset < lines.length) newPage();
+    }
+  };
+  const drawFields = data => {
+    const fields = [];
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      for (const [key,value] of Object.entries(data)) flatten(value,label(key),fields);
+    } else flatten(data,'Details',fields);
+    if (!fields.length) fields.push({label:'Details',value:'No report details recorded'});
+    const columnWidth = 258, gap = 12;
+    for (let index = 0; index < fields.length;) {
+      const current = fields[index];
+      const long = wrap(current.value,regular,9,contentWidth-20).length > 4;
+      if (long) {
+        if (y < 100) newPage();
+        drawLongField(current); index++; continue;
       }
-    } else line(typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value,{indent});
+      const next = fields[index+1];
+      const pair = next && wrap(next.value,regular,9,columnWidth-20).length <= 4 && wrap(next.label,bold,7,columnWidth-20).length <= 2;
+      const firstHeight = boxHeight(current,columnWidth);
+      const secondHeight = pair ? boxHeight(next,columnWidth) : 0;
+      const height = Math.max(firstHeight,secondHeight,45);
+      if (y - height < 48) newPage();
+      drawBox(current,42,y,columnWidth,height);
+      if (pair) drawBox(next,42+columnWidth+gap,y,columnWidth,height);
+      y -= height + 7; index += pair ? 2 : 1;
+    }
   };
   newPage();
-  line(`Generated ${dateTimeLabel(new Date().toISOString())}`,{size:8,color:muted});
-  y -= 8;
   for (const section of sections) {
-    if (y < 110) newPage();
-    line(section.title,{font:bold,size:13,color:teal}); y -= 4;
-    writeValue(section.data); y -= 12;
+    if (y < 105) newPage();
+    page.drawRectangle({x:42,y:y-22,width:528,height:22,color:rgb(0.89,0.95,0.96)});
+    page.drawRectangle({x:42,y:y-22,width:4,height:22,color:teal});
+    page.drawText(clean(section.title,bold),{x:54,y:y-15,size:10,font:bold,color:navy});
+    y -= 31;
+    drawFields(section.data);
+    y -= 8;
   }
   for (const [index,p] of pages.entries()) {
-    p.drawText(`Confidential - KemLan Financing  |  ${index+1} / ${pages.length}`,{x:40,y:26,size:8,font:regular,color:muted});
+    p.drawLine({start:{x:42,y:38},end:{x:570,y:38},thickness:0.6,color:border});
+    p.drawText(`Confidential - KemLan Financing  |  ${index+1} / ${pages.length}`,{x:42,y:25,size:8,font:regular,color:muted});
   }
   return pdf.save();
 }
