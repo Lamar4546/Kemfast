@@ -1118,8 +1118,10 @@ function setSignedIn(signedIn) {
   signout.hidden = !signedIn;
   document.body.classList.toggle('admin-signed-in', signedIn);
   configureDesk1Navigation();
-  document.querySelector('[data-summary-role="approved"]').hidden = staffRole === 'desk1';
-  document.querySelector('[data-summary-role="incomplete"]').hidden = staffRole !== 'desk1';
+  const approvedSummary = document.querySelector('[data-summary-role="approved"]');
+  const incompleteSummary = document.querySelector('[data-summary-role="incomplete"]');
+  if (approvedSummary) approvedSummary.hidden = staffRole === 'desk1';
+  if (incompleteSummary) incompleteSummary.hidden = staffRole !== 'desk1';
   if (signedIn) setSidebarCollapsed(localStorage.getItem('kemlan_sidebar_collapsed') === 'true');
   document.querySelectorAll('[data-admin-only]').forEach(element => { element.hidden = !signedIn || !isAdminWorkspace || staffRole !== 'admin'; });
   const chip = document.querySelector('.staff-chip');
